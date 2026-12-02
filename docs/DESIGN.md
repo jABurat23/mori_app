@@ -1,0 +1,392 @@
+# MORI — Design System
+
+> **Warm minimalism + Apple interaction grammar.**
+> Status: v0.1 · Direction locked December 2026
+
+This document is normative. Components are built from these tokens, not the other way
+around. If a screen needs a value that isn't here, add the token here first, then use it.
+
+---
+
+## 1. Direction
+
+MORI is a **reading application for a desktop**, not a website in a window and not a
+Mac app in costume.
+
+The feel we are aiming for:
+
+- **Calm.** One accent, generous whitespace, no competing chrome.
+- **Crafted.** Continuous corners, interruptible motion, real focus states.
+- **Warm.** Paper-tinted surfaces. Forest ink rather than pure black.
+- **Native.** Mica translucency and Windows caption buttons — not traffic lights.
+
+What we take from macOS/iOS is **grammar, not skin**: continuous-curvature corners,
+spring-based motion, restrained depth, and a single accent colour. What we keep is
+MORI's own warm palette and Geist typography.
+
+### Explicitly avoided
+
+- Anime/manga decorative imagery in chrome.
+- Gradients on interactive surfaces.
+- Shadows heavier than `elevation.2`.
+- Traffic-light window controls. We use Windows caption buttons.
+- Pure black, pure white, or pure grey. Every neutral is warm-tinted.
+- Bundling SF Pro — **legally prohibited outside Apple platforms**. We use Geist.
+
+---
+
+## 2. Colour
+
+Every neutral is warm. There is exactly **one** accent hue (sage/terracotta family);
+everything else is neutral or semantic.
+
+### Measured contrast (WCAG 2.1, against their intended surface)
+
+Ratios below are computed, not estimated. **Do not ship a text colour under 4.5:1.**
+
+| Token | Hex | Surface | Ratio | Use |
+|---|---|---|---|---|
+| `Ink` | `#343A32` | Paper | **10.1:1** | Primary text |
+| `Sage Ink` | `#606C55` | Paper | **4.73:1** | Secondary text, accent text |
+| `Sage` | `#68745C` | Paper | 4.29:1 | ⚠ Decorative only — not text |
+| `Terracotta Ink` | `#8F5A42` | Paper | **4.90:1** | Destructive text, error text |
+| `Terracotta` | `#B77D62` | Paper | 2.97:1 | ⚠ Fills/icons only — not text |
+| `Stone` | `#C8BDAA` | Paper | 1.61:1 | ⚠ Borders, dividers only |
+| `Warm Text` | `#EAE5DA` | Deep Moss | **12.4:1** | Primary text (dark) |
+| `Muted Text` | `#B7B6A9` | Deep Moss | **7.60:1** | Secondary text (dark) |
+| `Dark Accent` | `#A4AF8E` | Deep Moss | **6.73:1** | Accent text (dark) |
+
+> Two original tokens failed AA and were **re-pointed, not removed**: `Sage` and
+> `Terracotta` remain for fills, icons, and 2px+ accents. Their text-safe counterparts
+> are `Sage Ink` and `Terracotta Ink`.
+
+### 2.1 Semantic tokens — light
+
+| Role | Value | Notes |
+|---|---|---|
+| `surface` | `#F3EEE5` | Paper. App background |
+| `surface.raised` | `#FAF8F3` | Cards, popovers |
+| `surface.sunken` | `#E7DFD2` | Linen. Inputs, wells |
+| `surface.hover` | `#EDE7DB` | Derived |
+| `surface.selected` | `#E2DCCD` | Derived |
+| `on.surface` | `#343A32` | Ink |
+| `on.surface.muted` | `#606C55` | Sage Ink |
+| `on.surface.subtle` | `#8A8272` | Derived; captions ≥12px only |
+| `accent` | `#606C55` | Sage Ink |
+| `accent.on` | `#FAF8F3` | Text on accent fills |
+| `accent.subtle` | `#DCE1D2` | Tinted chip/row background |
+| `border` | `#D8CFBF` | Derived from Stone, darkened for 1px legibility |
+| `border.strong` | `#C8BDAA` | Stone |
+| `focus.ring` | `#3D6B4F` | Verifies ≥3:1 vs Paper for non-text |
+| `danger` | `#8F5A42` | Terracotta Ink |
+| `danger.on` | `#FAF8F3` | |
+
+### 2.2 Semantic tokens — dark
+
+| Role | Value |
+|---|---|
+| `surface` | `#22251F` (Deep Moss) |
+| `surface.raised` | `#2D3129` (Dark Surface) |
+| `surface.sunken` | `#1C1F1A` |
+| `surface.hover` | `#363B32` (Elevated) |
+| `surface.selected` | `#3C4238` |
+| `on.surface` | `#EAE5DA` (Warm Text) |
+| `on.surface.muted` | `#B7B6A9` (Muted Text) |
+| `accent` | `#A4AF8E` (Dark Accent) |
+| `accent.on` | `#22251F` |
+| `border` | `#454A40` (Dark Border) |
+| `border.strong` | `#565C50` |
+| `focus.ring` | `#A4AF8E` |
+| `danger` | `#D08F74` (lightened for dark surface — verify ≥4.5:1 before use) |
+
+**Rule:** understand tokens by role, never by paint name. `accent`, `on.surface.muted`,
+`border` — these survive a redesign. `Sage` and `Linen` do not appear in widget code.
+
+---
+
+## 3. Geometry
+
+### 3.1 Continuous corners
+
+**All rounded surfaces use continuous (superellipse) curvature, not circular arcs.**
+This is the single largest contributor to the "crafted" feel and Flutter's
+`BorderRadius` does not do it.
+
+- Implement via a `MoriShape` `ShapeBorder` producing a superellipse path
+  (packages: `smooth_corner` or `continuous_rectangle_border`; vendor if needed).
+- Never use raw `BorderRadius.circular()` in feature code. Use `MoriShape.r(n)`.
+
+### 3.2 Radius scale
+
+| Token | Value | Applied to |
+|---|---|---|
+| `radius.xs` | 6 | Badges, progress pills, chapter rows |
+| `radius.sm` | 8 | Inputs, small buttons |
+| `radius.md` | 10 | Buttons, chips, menu items |
+| `radius.lg` | 12 | Cards, cover thumbnails |
+| `radius.xl` | 16 | Dialogs, panels, command palette |
+| `radius.xxl` | 22 | Sheets, reader overlays |
+| `radius.full` | 999 | Avatars, icon buttons |
+
+Corner ≠ button height. A 32px control uses `radius.sm`/`md`, never a pill.
+
+### 3.3 Spacing
+
+Base **4px**. Allowed steps: `4 8 12 16 20 24 32 40 48 64`.
+Numbers outside this set are a bug.
+
+### 3.4 Window and layout
+
+| Element | Spec |
+|---|---|
+| Design target | 1440 × 900 |
+| Minimum | 1100 × 680 |
+| Title bar | 40px (Windows caption buttons, right-aligned) |
+| Sidebar expanded | 240px |
+| Sidebar collapsed | 68px |
+| Content padding | 32px horizontal / 28px vertical |
+| Grid gap | 20px |
+
+**Minimum size is logical pixels**, so enforce it in `window_manager` and re-verify at
+125% and 150% display scaling. At 150% the usable logical area is ~733 × 453, which
+cannot hold a 240px sidebar plus content: the sidebar force-collapses below
+**1200 logical px**.
+
+---
+
+## 4. Typography
+
+Families: **Geist Sans** (UI), **Geist Mono** (chapter numbers, page counters, IDs).
+Both SIL OFL 1.1 — bundle the files, do not fetch from a CDN at runtime.
+
+| Role | Size | Weight | Line height | Letter spacing |
+|---|---|---|---|---|
+| Display | 32 | 600 | 38 | −0.4 |
+| Page title | 26 | 600 | 32 | −0.3 |
+| Section title | 18 | 600 | 24 | −0.2 |
+| Card title | 15 | 550 | 20 | −0.1 |
+| Body | 14 | 400 | 21 | 0 |
+| Secondary | 13 | 400 | 19 | 0 |
+| Caption | **12** | 500 | 16 | +0.1 |
+| Mono meta | 12 | 500 | 16 | 0 |
+| Reader overlay | 13 | 500 | 18 | 0 |
+
+- **Caption floor is 12px.** 11px was specified originally; it is illegible at 100%
+  Windows scaling and is rejected.
+- Respect `MediaQuery.textScaler` everywhere. Never hardcode `TextStyle` without
+  scaling support; test at 1.5×.
+- Long-form reading uses the reader's own type ramp (§7), not this one.
+
+---
+
+## 5. Depth and translucency
+
+### 5.1 Elevation
+
+| Level | Shadow | Use |
+|---|---|---|
+| `elevation.0` | none | Content surfaces |
+| `elevation.1` | `0 1 2 rgba(52,58,50,0.06)` | Cards on hover, sticky headers |
+| `elevation.2` | `0 8 24 rgba(52,58,50,0.10)` | Popovers, menus, command palette |
+| `elevation.3` | `0 16 48 rgba(52,58,50,0.16)` | Dialogs, sheets |
+
+Nothing exceeds `elevation.3`. Dark theme halves the alpha and adds a 1px
+`border`-coloured inset instead of relying on shadow.
+
+### 5.2 Mica / Acrylic
+
+Translucency is **chrome-only**. Content surfaces are always opaque — translucent
+content destroys text contrast and is the most common "looks cheap" failure.
+
+| Region | Treatment |
+|---|---|
+| Title bar | Mica (Win11 22621+), Acrylic (Win10 1809+), solid `surface` fallback |
+| Sidebar | Mica + `surface` at 72% alpha |
+| Command palette | Acrylic + `surface.raised` at 85% |
+| Dialogs | **Opaque.** No blur. |
+| Reader | Opaque, user-chosen background |
+
+Implementation: `flutter_acrylic` + `window_manager`. Detect support at startup
+(`WindowsVersion` build ≥ 22621) and degrade silently — never leave a blurred frame
+rendering on an unsupported compositor.
+
+**Windows 10 fallback is a solid colour, not a worse blur.** A bad acrylic is worse
+than no acrylic.
+
+---
+
+## 6. Motion
+
+Apple-feel motion is **spring-based, interruptible, and slightly slower than Fluent**.
+The original 120ms-everywhere spec read as cheap on a 60fps desktop with budget to
+spare. Revised:
+
+| Context | Duration | Curve |
+|---|---|---|
+| Hover in/out | 100ms | `easeOut` |
+| Press feedback | 90ms | `easeOut` |
+| Control state change | 160ms | `Cubic(0.32, 0.72, 0, 1)` |
+| Focus ring appear | 120ms | `easeOut` |
+| Sidebar collapse/expand | 220ms | `Cubic(0.32, 0.72, 0, 1)` |
+| Route transition | 240ms | `Cubic(0.22, 1, 0.36, 1)` |
+| Dialog in | 260ms | `Cubic(0.22, 1, 0.36, 1)` |
+| Dialog out | 180ms | `Cubic(0.4, 0, 1, 1)` |
+| Reader controls | 180ms | `easeOut` |
+| Toast/snackbar | 200ms in / 160ms out | `easeOut` |
+
+Rules:
+
+- **Exit is always faster than enter.** Asymmetry is what reads as "responsive".
+- Interactive, gesture-driven motion uses a `SpringDescription`, not a `Curve` —
+  a mid-gesture direction change must not restart the animation.
+- Never animate `width`/`height` of text containers (causes reflow). Animate
+  `Transform`, `Opacity`, and slivers.
+- Every animation respects `MediaQuery.disableAnimations` / reduced motion.
+
+---
+
+## 7. Reader
+
+The reader is a separate visual context: no sidebar, no app chrome.
+
+| Property | Spec |
+|---|---|
+| Backgrounds | Paper, Deep Moss, pure black, pure white |
+| Page gap (vertical) | 0 / 4 / 8 / 16px |
+| Vertical reader | Continuous scroll, progressive image loading |
+| Paged reader | 1 or 2 pages, LTR or RTL |
+| Controls | Overlay, auto-hide after 2.5s idle, restore on mouse move |
+| Page counter | Geist Mono, `elevation.0`, 60% opacity |
+| Image max width | Constrain decode to `logicalWidth * devicePixelRatio` |
+
+### Reader engineering constraints (design-visible)
+
+These are stated here because they constrain layout:
+
+- **Decode at display size.** A 1600×2400 page costs ~15MB decoded. Never decode
+  full-resolution when the viewport is 900 logical px.
+- **Eviction window** of `current ± 4` pages.
+- **Known page dimensions.** Spread/double-page layout needs aspect ratios before
+  paint, or pages will visibly re-pair. Store `width`/`height` per page.
+- **Progress is `(chapter, pageIndex, fractionWithinPage)`.** Never store a pixel
+  offset — it is meaningless after a window resize.
+- RTL flips paged order only. Vertical RTL is out of scope.
+
+---
+
+## 8. Component states
+
+Every interactive component defines **eight** states. Missing one is the most common
+source of "unfinished" feel on desktop.
+
+`default` · `hover` · `active` · `focus-visible` · `selected` · `disabled` ·
+`loading` · `error`
+
+### Focus
+
+Keyboard-first is a product promise, so focus must be **loud**:
+
+- `focus.ring`: 2px ring, 2px offset from bounds, `radius` following the parent shape.
+- `focus-visible` only — do not show rings on mouse click.
+- Rings never get clipped by `ClipRRect`; the offset is included in the hit box.
+- Tab order follows visual order. Every custom-drawn control has a `FocusNode`.
+
+### Pointer
+
+- Hover targets: entire card interactive area, not just the title.
+- Cursor: `click` on interactive, `grab`/`grabbing` on draggable, `default` elsewhere.
+- **Right-click context menus are mandatory** on library cards, chapter rows, and
+  history rows. A reusable `MoriContextMenu` is a Phase 2 deliverable.
+- Multi-select: click, Ctrl+click (toggle), Shift+click (range). Bulk actions appear
+  in a bottom action bar.
+
+### Scrollbars
+
+Custom-painted, overlay, 10px wide, thumb `border.strong` at 60% opacity,
+visible while scrolling and fading to 0 after 1.2s. Default Material scrollbars are
+rejected — they break the aesthetic and misbehave over slivers.
+
+### Scroll physics
+
+`BouncingScrollPhysics` app-wide (part of the chosen direction), centralised in
+`MoriScrollPhysics` so it is a one-line change if Windows-native users object.
+
+### Content states
+
+Every collection surface must ship four states: `empty`, `loading` (skeleton, not
+spinner), `error` (message + retry + "open logs"), `loaded`. Skeletons mirror final
+layout so nothing jumps on load.
+
+### Tooltips
+
+Required on: all collapsed-sidebar icons, all icon-only buttons, all truncated titles.
+Delay 400ms, `elevation.2`, `radius.sm`, 12px.
+
+---
+
+## 9. Keyboard
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+K` | Command palette (supersedes "global search") |
+| `Ctrl+1..5` | Home, Library, Browse, Updates, History |
+| `Ctrl+,` | Settings |
+| `Ctrl+B` | Toggle sidebar |
+| `Ctrl+F` | In-page filter (current list) |
+| `Esc` | Dismiss overlay → reader controls → blur |
+| `←` `→` | Reader page nav (direction-aware) |
+| `Space` / `Shift+Space` | Reader page down/up |
+| `F` / `F11` | Reader fullscreen |
+| `Enter` | Activate focused element |
+
+`Ctrl+K` opens a **command palette**, not just search: navigation, actions
+("Toggle sidebar", "Add to library", "Open settings"), and entity search in one
+ranked list. This is a better desktop affordance than a search field and costs the
+same to build.
+
+---
+
+## 10. Accessibility
+
+- Contrast floor **4.5:1** for text, **3:1** for icons/borders/focus rings (§2 table).
+- Never encode meaning by colour alone — pair with icon or label.
+- Minimum hit target 32×32 logical px.
+- Respect reduced motion and text scaling.
+- All icon-only controls expose a semantic label.
+- Windows screen reader support in Flutter is imperfect: prefer semantic widgets over
+  custom `RenderBox` paints where the cost is low.
+
+---
+
+## 11. Attribution and prior art
+
+MORI's source model follows conventions established by the Tachiyomi/Mihon ecosystem.
+That deserves visible credit and correct licensing — courtesy is not the same as a
+licence, and both are required.
+
+Required artifacts:
+
+- `THIRD_PARTY_NOTICES.md` at repo root, with full licence text for every dependency
+  whose licence requires it (Apache-2.0: licence + `NOTICE` + statement of changes).
+- **Settings → About → Prior art**, naming:
+  - Tachiyomi and Mihon (Apache-2.0) — source adapter contract design.
+  - Keiyoushi `extensions-source` (Apache-2.0) — reference implementations.
+  - Mangayomi (Apache-2.0) — Flutter source-runtime and reader architecture reference.
+  - Suwayomi-Server (MPL-2.0) — desktop extraction precedent.
+- **Per-source attribution in the UI** — source name is always visible on details,
+  browse results, chapter lists, and updates.
+- No use of Apple's SF Pro. No GPL-3.0 code reference (Kotatsu, eso).
+
+Do not describe MORI as "Mihon-compatible" or as running Mihon extensions. It does
+not, and the claim invites problems.
+
+---
+
+## 12. Open items
+
+- [ ] `focus.ring` non-text contrast verified on `surface.raised` (not just `surface`)
+- [ ] `danger` dark-theme value verified ≥4.5:1
+- [ ] Continuous-corner path vendor-or-package decision
+- [ ] Mica availability matrix (Win10 build floor)
+- [ ] Reader background set finalised (4 candidates)
+- [ ] Icon set: Phosphor subset audited for weight consistency at 16/20/24px

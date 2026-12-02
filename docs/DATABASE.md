@@ -1,0 +1,390 @@
+# MORI — Database
+
+> **Status:** v0.1 · normative · December 2026
+> Engine: SQLite via Drift. Schema version starts at `1`.
+
+The database is the only thing that cannot be rebuilt from the network. Sources come and
+go; this file is the user's property. Treat every decision here as permanent.
+
+---
+
+## 1. Rules
+
+1. **MORI ids are UUIDv7 text.** Every row has a stable internal id. Remote ids are
+   never primary keys.
+2. **Remote data is snapshotted, not referenced.** Title, description, author, genres
+   and cover are copied into `manga` when the user adds it. If the source dies, the
+   library still renders.
+3. **Cascades follow ownership.** Deleting a `manga` cascades its chapters. Deleting a
+   `source` cascades *nothing*.
+4. **No destructive migrations, ever.** A migration that drops user data is rejected in
+   review. Add, backfill, deprecate, drop later.
+5. **All writes are in transactions.** Progress writes are batched and debounced.
+
+---
+
+## 2. Connection settings
+
+Applied on every open, before migrations:
+
+```sql
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;      -- Drift does not enable this by default
+PRAGMA synchronous = NORMAL;   -- WAL + NORMAL is the correct pairing
+PRAGMA busy_timeout = 5000;
+PRAGMA temp_store = MEMORY;
+```
+
+`foreign_keys = ON` is easy to forget and silently disables every `ON DELETE CASCADE`
+below. Assert it in a startup test.
+
+Two windows on one file corrupts WAL. **Single-instance enforcement is a hard
+requirement** — a named mutex or localhost port lock at bootstrap, before the database
+opens.
+
+---
+
+## 3. Tables
+
+### 3.1 `manga` — the user's canonical title
+
+```sql
+CREATE TABLE manga (
+  id             TEXT PRIMARY KEY,           -- uuidv7
+  title          TEXT NOT NULL,              -- snapshot at add-time
+  alt_titles     TEXT NOT NULL DEFAULT '[]', -- json array
+  description    TEXT,
+  author         TEXT,
+  artist         TEXT,
+  genres         TEXT NOT NULL DEFAULT '[]', -- json array
+  status         TEXT NOT NULL DEFAULT 'unknown',
+                                             -- unknown|ongoing|completed|hiatus|cancelled
+  year           INTEGER,
+  cover_path     TEXT,                       -- local file, downloaded at add-time
+  cover_url      TEXT,                       -- remote fallback only
+  cover_color    INTEGER,                    -- dominant ARGB for placeholder tint
+  created_at     INTEGER NOT NULL,           -- epoch millis, UTC
+  updated_at     INTEGER NOT NULL
+);
+```
+
+`cover_path` is populated at add-time, not lazily. If covers are hotlinked the library
+blanks out the day a source 404s — which is exactly the failure this table exists to
+prevent.
+
+### 3.2 `sources` — installed adapters
+
+```sql
+CREATE TABLE sources (
+  id            TEXT PRIMARY KEY,            -- 'local', 'mangadex', 'js:example.org'
+  display_name  TEXT NOT NULL,
+  version       TEXT NOT NULL,
+  kind          TEXT NOT NULL,               -- builtin|local|extension
+  lang          TEXT NOT NULL DEFAULT 'all',
+  enabled       INTEGER NOT NULL DEFAULT 1,
+  config        TEXT NOT NULL DEFAULT '{}',  -- json, adapter-owned
+  installed_at  INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+```
+
+`enabled = 0` **never** cascades. It only hides the source from Browse.
+
+### 3.3 `manga_sources` — one series, N source records
+
+```sql
+CREATE TABLE manga_sources (
+  id                     TEXT PRIMARY KEY,
+  manga_id               TEXT NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+  source_id              TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  source_manga_key       TEXT NOT NULL,
+  source_url             TEXT,
+  source_title           TEXT,               -- title as the source spells it
+  latest_chapter_number  REAL,               -- for Updates detection
+  chapter_count          INTEGER,
+  status                 TEXT NOT NULL DEFAULT 'ok',
+                                             -- ok|stale|unavailable
+  last_synced_at         INTEGER,
+  UNIQUE (source_id, source_manga_key)
+);
+```
+
+`chapters` hangs off `manga_sources`, not `manga`. One series on three sources has three
+different chapter lists, numbering schemes, and page counts; flattening them onto
+`manga` is unrecoverable.
+
+### 3.4 `chapters`
+
+```sql
+CREATE TABLE chapters (
+  id                  TEXT PRIMARY KEY,
+  manga_source_id     TEXT NOT NULL REFERENCES manga_sources(id) ON DELETE CASCADE,
+  source_chapter_key  TEXT NOT NULL,
+  number              REAL,                  -- parsed; null if unparseable
+  number_display      TEXT NOT NULL,         -- '12.5', 'Oneshot', 'Extra 1'
+  title               TEXT,
+  volume              TEXT,
+  lang                TEXT,
+  page_count          INTEGER,
+  published_at        INTEGER,
+  fetched_at          INTEGER NOT NULL,
+  UNIQUE (manga_source_id, source_chapter_key)
+);
+```
+
+Keep both `number` and `number_display`. Sorting needs a number; display needs the
+original. Trying to derive display from number loses "Chapter 12.5 Extra" forever.
+
+### 3.5 `pages` — dimension cache
+
+```sql
+CREATE TABLE pages (
+  chapter_id  TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  page_index  INTEGER NOT NULL,
+  url         TEXT NOT NULL,
+  headers     TEXT NOT NULL DEFAULT '{}',    -- json; Referer etc.
+  width       INTEGER,
+  height      INTEGER,
+  byte_size   INTEGER,
+  fetched_at  INTEGER,
+  PRIMARY KEY (chapter_id, page_index)
+);
+```
+
+Rows are written only after a chapter has been opened. `width`/`height` fill in on
+first load and are what make double-page spread layout possible without a layout jump.
+A source that reorders pages must bump `chapters.fetched_at`, which invalidates these.
+
+### 3.6 `library_entries` — one per manga, not per source
+
+```sql
+CREATE TABLE library_entries (
+  manga_id         TEXT PRIMARY KEY REFERENCES manga(id) ON DELETE CASCADE,
+  status           TEXT NOT NULL DEFAULT 'plan_to_read',
+                   -- reading|completed|on_hold|plan_to_read|dropped
+  is_favorite      INTEGER NOT NULL DEFAULT 0,
+  sort_order       INTEGER,                  -- manual ordering; null = auto
+  notes            TEXT,
+  added_at         INTEGER NOT NULL,
+  last_read_at     INTEGER,
+  UNIQUE (manga_id)
+);
+```
+
+**The library is a set of titles, not a set of source entries.** A user who follows one
+series on two sources has one library card. This is the schema expression of rule 3 in
+`SOURCES.md`.
+
+### 3.7 `chapter_state` — progress and read status
+
+```sql
+CREATE TABLE chapter_state (
+  chapter_id         TEXT PRIMARY KEY REFERENCES chapters(id) ON DELETE CASCADE,
+  is_read            INTEGER NOT NULL DEFAULT 0,
+  is_completed       INTEGER NOT NULL DEFAULT 0,
+  last_page_index    INTEGER,
+  progress_fraction  REAL,                   -- 0.0–1.0 within the chapter
+  updated_at         INTEGER NOT NULL
+);
+```
+
+- One row per chapter, created on first open. Absence = unread.
+- `progress_fraction` is **relative**, never a pixel offset. Vertical readers restore
+  `(page_index, fraction)`, which survives window resizes.
+- `is_read` is stored, not derived, so a user can mark a chapter read without opening
+  it. It is recomputed only when explicit.
+- Writes are debounced (~500ms) and flushed on chapter close and on window close.
+
+### 3.8 History is a view, not a table
+
+```sql
+CREATE VIEW reading_history AS
+SELECT  cs.chapter_id,
+        c.manga_source_id,
+        ms.manga_id,
+        cs.last_page_index,
+        cs.progress_fraction,
+        cs.is_completed,
+        cs.updated_at AS read_at
+FROM chapter_state cs
+JOIN chapters c       ON c.id = cs.chapter_id
+JOIN manga_sources ms ON ms.id = c.manga_source_id;
+```
+
+A parallel `reading_history` table would need to be written in lockstep with
+`chapter_state` and would drift. Order by `read_at DESC` for the History screen. If a
+true multi-entry timeline is ever wanted, add an append-only `history_events` table then
+— not now.
+
+### 3.9 `bookmarks`
+
+```sql
+CREATE TABLE bookmarks (
+  id               TEXT PRIMARY KEY,
+  manga_id         TEXT NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+  chapter_id       TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  page_index       INTEGER NOT NULL,
+  note             TEXT,
+  thumbnail_path   TEXT,                     -- optional local thumb
+  created_at       INTEGER NOT NULL
+);
+```
+
+### 3.10 `settings` — typed key/value
+
+```sql
+CREATE TABLE settings (
+  key         TEXT PRIMARY KEY,
+  value       TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+```
+
+Keep it a string map at the storage layer; expose typed Dart accessors. Window geometry
+lives here too (`window.x`, `window.y`, `window.w`, `window.h`, `window.maximized`,
+`sidebar.collapsed`) — and it must be validated against connected monitors on restore or
+the window opens off-screen.
+
+### 3.11 `source_fetch_cache`
+
+```sql
+CREATE TABLE source_fetch_cache (
+  cache_key      TEXT PRIMARY KEY,           -- sha256(source_id + method + url + body)
+  source_id      TEXT NOT NULL,
+  url            TEXT NOT NULL,
+  status_code    INTEGER NOT NULL,
+  etag           TEXT,
+  last_modified  TEXT,
+  content_type   TEXT,
+  body_path      TEXT,                       -- file under cache/http/ for bodies > 64KB
+  body_inline    TEXT,                       -- inline for small bodies
+  fetched_at     INTEGER NOT NULL,
+  expires_at     INTEGER
+);
+```
+
+### 3.12 `app_meta`
+
+```sql
+CREATE TABLE app_meta (
+  key    TEXT PRIMARY KEY,
+  value  TEXT NOT NULL
+);
+```
+
+Keys: `schema_version`, `install_id`, `first_run_at`, `last_backup_at`,
+`last_update_check_at`.
+
+---
+
+## 4. Full-text search
+
+```sql
+CREATE VIRTUAL TABLE manga_fts USING fts5(
+  title, alt_titles, author, description,
+  content='manga', content_rowid='rowid',
+  tokenize='unicode61 remove_diacritics 2'
+);
+```
+
+Kept in sync with triggers on `manga` (insert/update/delete). `unicode61` with
+diacritic folding matters — manga titles are full of romaji/accents.
+
+FTS5 requires a SQLite build with FTS5 enabled. `sqlite3_flutter_libs` provides it; the
+Dart-hosted `sqlite3` on some CI images does not. Assert `ENABLE_FTS5` in a startup test
+so this fails loudly in CI instead of silently degrading search in release.
+
+---
+
+## 5. Indexes
+
+```sql
+CREATE INDEX idx_library_status      ON library_entries(status, last_read_at DESC);
+CREATE INDEX idx_library_added       ON library_entries(added_at DESC);
+CREATE INDEX idx_manga_sources_manga ON manga_sources(manga_id);
+CREATE INDEX idx_chapters_ms         ON chapters(manga_source_id, number DESC, number_display);
+CREATE INDEX idx_chapters_lang       ON chapters(manga_source_id, lang);
+CREATE INDEX idx_chapter_state_upd   ON chapter_state(updated_at DESC);
+CREATE INDEX idx_bookmarks_manga     ON bookmarks(manga_id, created_at DESC);
+CREATE INDEX idx_fetch_cache_expiry  ON source_fetch_cache(expires_at);
+CREATE UNIQUE INDEX idx_manga_title  ON manga(title, COALESCE(author, ''));
+```
+
+`idx_manga_title` prevents the common duplicate-add: same title, same author, different
+source. It is advisory — the UI still asks before merging.
+
+---
+
+## 6. Migrations
+
+- `schemaVersion` lives in Drift's `MigrationStrategy` and in `app_meta`.
+- Every migration gets a test: build v(N-1), migrate, assert data survived.
+- Export schema snapshots (`build_runner` → `drift_schemas/`) and commit them. Verifying
+  migrations against a real old schema is the only way to catch a broken `ALTER`.
+- Before any migration: copy the database file to `backups/pre-migration.db`. Delete
+  after a successful launch, keep on failure.
+- Never `DROP TABLE` in a migration that ships to users. Rename, backfill, deprecate for
+  one release, then remove.
+
+---
+
+## 7. Backup
+
+Format: a `.moribackup` **zip**, not a raw `.db` copy. A raw copy silently fails across
+schema changes and gives the user no recovery path.
+
+```
+mori-backup-2026-12-02.moribackup
+├── manifest.json
+├── data/
+│   ├── manga.json
+│   ├── manga_sources.json
+│   ├── chapters.json
+│   ├── library_entries.json
+│   ├── chapter_state.json
+│   ├── bookmarks.json
+│   └── settings.json
+└── covers/
+    └── <manga_id>.webp
+```
+
+`manifest.json`:
+
+```json
+{
+  "formatVersion": 1,
+  "appVersion": "0.1.0",
+  "schemaVersion": 1,
+  "createdAt": "2026-12-02T10:00:00Z",
+  "counts": { "manga": 42, "chapters": 1830 }
+}
+```
+
+Restore rules:
+
+- Same `formatVersion` major → merge or replace, user's choice.
+- Different major → refuse with a clear message. Never best-effort import.
+- Always back up the *current* database before restoring over it.
+- Never store backup contents in the DB; the DB is what gets backed up.
+
+---
+
+## 8. What is deliberately not in the database
+
+| Data | Where | Why |
+|---|---|---|
+| Page/cover image bytes | filesystem, LRU | DB bloat, WAL churn |
+| HTTP response bodies > 64KB | filesystem | same |
+| Window position | `settings` | trivial, but must be monitor-validated |
+| Source cookies/tokens | `flutter_secure_storage` | encrypted at rest |
+| Reading log / analytics | nowhere | local-first, no telemetry |
+
+---
+
+## 9. Open items
+
+- [ ] UUIDv7 generator: package vs. hand-rolled (needs monotonicity test)
+- [ ] Merge flow when the same title exists from two sources
+- [ ] Cover thumbnail sizes to generate (grid 240px, details 480px, list 64px)
+- [ ] Cache size cap UX (target default 2GB, user-adjustable)
+- [ ] Whether `pages` rows should be pruned on chapter close (probably not — dims are the point)
