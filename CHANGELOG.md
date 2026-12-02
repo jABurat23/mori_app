@@ -11,6 +11,14 @@ All notable changes to MORI are documented here.
 
 ---
 
+## [0.2.1] - 2026-12-02
+
+### Removed
+- Stray `.gitignore.mori.bak` left over from the `flutter create` scaffold, when the
+  existing `.gitignore` was temporarily moved aside to avoid being overwritten.
+
+---
+
 ## [0.2.0] - 2026-12-02
 
 Project scaffold. MORI now compiles and runs as a Windows desktop app.
