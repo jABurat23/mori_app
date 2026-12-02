@@ -1,0 +1,23 @@
+# Normalise line endings so Windows and cross-platform contributors produce clean diffs.
+* text=auto eol=lf
+
+# Windows scripts must keep CRLF.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# Generated Dart sources are not reviewed line-by-line.
+*.g.dart       linguist-generated=true
+*.freezed.dart linguist-generated=true
+
+# Binary assets: never diff, never convert.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.webp  binary
+*.ico   binary
+*.ttf   binary
+*.otf   binary
+*.woff  binary
+*.woff2 binary
+*.moribackup binary

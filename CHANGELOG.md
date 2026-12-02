@@ -11,6 +11,18 @@ All notable changes to MORI are documented here.
 
 ---
 
+## [0.1.1] - 2026-12-02
+
+### Changed
+- Line endings normalised to LF for text files via `.gitattributes`, so Windows
+  checkouts stop producing CRLF noise in every diff.
+
+### Notes
+- Binary assets (covers, fonts, icons, backups) marked `binary` to stop Git attempting
+  to diff or convert them.
+
+---
+
 ## [0.1.0] - 2026-12-02
 
 Initial project definition. No application code yet.
