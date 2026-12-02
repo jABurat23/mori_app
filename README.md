@@ -4,7 +4,8 @@
 
 A standalone manga and manhwa reader for Windows. Local-first, no accounts, no backend.
 
-> **Status:** pre-implementation. The blueprint is locked; no application code exists yet.
+> **Status:** scaffolded. The app builds and runs on Windows; the shell, database, and
+> reader are not implemented yet (see `CHANGELOG.md`).
 
 ---
 
@@ -34,12 +35,18 @@ A standalone manga and manhwa reader for Windows. Local-first, no accounts, no b
 
 ## Getting started
 
-Flutter is not yet installed on this machine. First:
+Requires Flutter 3.50+ (Dart 3.14+) and Visual Studio Build Tools with the C++ desktop
+toolchain — at minimum `Microsoft.VisualStudio.Component.VC.CMake.Project`. Flutter
+resolves `cmake.exe` from inside the Visual Studio installation, so a standalone CMake
+on `PATH` will not satisfy it.
 
-1. Install Flutter (stable) and Visual Studio 2022 with the **Desktop development with
-   C++** workload plus CMake.
-2. `flutter doctor -v` — resolve every Windows toolchain issue.
-3. Then scaffold: `flutter create --platforms=windows --org dev.mori --project-name mori .`
+```bash
+flutter pub get
+flutter run -d windows
+
+flutter analyze
+flutter test
+```
 
 See `AGENTS.md` §4 before creating directories, and §6 before your first commit.
 

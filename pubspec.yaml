@@ -1,0 +1,58 @@
+name: mori
+description: "MORI - Your library. Your pace. A standalone manga and manhwa reader for Windows."
+publish_to: 'none'
+version: 0.2.0+1
+
+environment:
+  sdk: ^3.14.0
+
+# Versions are pinned exactly. `flutter pub add` resolves; the resolved version is then
+# written here without a caret. See AGENTS.md §3.
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: 1.12.0
+
+  # State + navigation
+  flutter_riverpod: 3.5.0
+  riverpod_annotation: 4.0.8
+  go_router: 18.1.5
+
+  # Data
+  drift: 2.35.4
+  drift_flutter: 0.3.1
+  dio: 5.11.1
+  freezed_annotation: 3.1.0
+  json_annotation: 4.12.0
+  uuid: 4.6.0
+  archive: 4.7.1
+
+  # Platform + desktop
+  path: 1.9.1
+  path_provider: 2.1.6
+  window_manager: 0.7.2
+  flutter_acrylic: 1.1.4
+  file_selector: 1.1.0
+  # Presentation
+  flutter_svg: 2.5.1
+  phosphor_flutter: 2.1.0
+
+  # Diagnostics
+  logging: 1.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: 6.0.0
+  build_runner: 2.17.1
+  drift_dev: 2.35.3
+  freezed: 4.0.3
+  json_serializable: 6.15.2
+  riverpod_generator: 4.0.10
+
+flutter:
+  uses-material-design: true
+
+  # Geist / Geist Mono are not bundled yet — see docs/DESIGN.md §4 and CHANGELOG 0.2.0.
+  # assets:
+  #   - assets/fonts/

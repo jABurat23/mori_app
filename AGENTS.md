@@ -48,12 +48,12 @@ These are architectural invariants. Violating one is a bug even if the code runs
 | Framework | Flutter (Windows first) |
 | State | Riverpod 3 (`Notifier`/`AsyncNotifier`, `riverpod_generator`) |
 | Navigation | GoRouter (`StatefulShellRoute.indexedStack`) |
-| Database | SQLite + Drift (`sqlite3_flutter_libs`) |
+| Database | SQLite + Drift (`drift_flutter`; SQLite is bundled by `sqlite3` 3.x native assets) |
 | HTTP | Dio |
 | Models | Freezed 3 + `json_serializable` |
 | Paths | `path_provider` |
 | Files | `file_selector`, `archive` |
-| Storage | `flutter_secure_storage` |
+| Storage | `flutter_secure_storage` — **deferred**; its Windows plugin needs the C++ ATL component (see note below) |
 | Window | `window_manager` + `flutter_acrylic` |
 | Images | `flutter_svg`; **custom disk cache** (do not adopt `cached_network_image` — see DESIGN §7/§4) |
 | Icons | `phosphor_flutter` |
@@ -66,6 +66,26 @@ requires it.
 **Riverpod 3 and Freezed 3 differ from most tutorials online.** `StateProvider` and
 `StateNotifier` are legacy — use `Notifier`/`AsyncNotifier`. Freezed 3 requires
 `abstract`/`sealed` classes and mixin-style `_$` parts. Do not copy 2023 examples.
+
+**Import `package:material_ui/material_ui.dart`, not `package:flutter/material.dart`.**
+The latter is deprecated as of Flutter 3.47 and the analyzer reports it. `material_ui`
+re-exports `flutter/widgets.dart`, so one import covers both.
+
+**`sqlite3_flutter_libs` is end-of-life.** It resolves to `0.6.0+eol` whose description
+is literally "not used anymore, update to version 3.x of package:sqlite3". SQLite is
+bundled via native assets from `sqlite3` 3.x, which `drift_flutter` already pulls in.
+Do not add the old package back.
+
+**`riverpod_lint` / `custom_lint` are currently unusable.** They pin `analyzer_plugin`
+versions that conflict with `riverpod` 3.5.0, so `pub` fails to solve. Revisit when the
+plugins catch up; do not downgrade Riverpod to satisfy them.
+
+**Windows plugins may need the C++ ATL component.** `flutter_secure_storage_windows`
+includes `atlstr.h`, which only exists when
+`Microsoft.VisualStudio.Component.VC.ATL` is installed. The CMake component alone is not
+enough. Install it via the Visual Studio Installer before adding any plugin that uses
+ATL, and confirm a `flutter build windows` succeeds — a plugin can compile fine on CI
+images and fail locally for exactly this reason.
 
 ---
 

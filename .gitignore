@@ -1,18 +1,43 @@
-# Flutter / Dart
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# Flutter / Dart / Pub
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
-build/
-*.iml
-.idea/
-.vscode/
-*.log
+.pub-cache/
+.pub/
+/build/
+/coverage/
+**/doc/api/
+**/ios/Flutter/.last_build_id
+app.*.symbols
+app.*.map.json
+.widget_preview/
 
-# Generated
+# Generated code (regenerate with `dart run build_runner build`)
 *.g.dart
 *.freezed.dart
 lib/generated_plugin_registrant.dart
+
+# IDEs
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/
 
 # Windows build output
 windows/flutter/ephemeral/
@@ -30,9 +55,8 @@ pubspec_overrides.yaml
 # OS
 Thumbs.db
 Desktop.ini
-.DS_Store
 
-# MORI runtime data (never inside the repo)
+# MORI runtime data — never inside the repo
 *.moribackup
 /tmp/
 /scratch/

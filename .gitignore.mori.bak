@@ -1,0 +1,38 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+*.iml
+.idea/
+.vscode/
+*.log
+
+# Generated
+*.g.dart
+*.freezed.dart
+lib/generated_plugin_registrant.dart
+
+# Windows build output
+windows/flutter/ephemeral/
+windows/runner/Release/
+windows/runner/Debug/
+*.pdb
+*.ilk
+*.exp
+
+# Local config
+.env
+*.env.local
+pubspec_overrides.yaml
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# MORI runtime data (never inside the repo)
+*.moribackup
+/tmp/
+/scratch/
