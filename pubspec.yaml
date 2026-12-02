@@ -1,7 +1,7 @@
 name: mori
 description: "MORI - Your library. Your pace. A standalone manga and manhwa reader for Windows."
 publish_to: 'none'
-version: 0.2.1+2
+version: 0.3.0+1
 
 environment:
   sdk: ^3.14.0
@@ -35,7 +35,6 @@ dependencies:
   file_selector: 1.1.0
   # Presentation
   flutter_svg: 2.5.1
-  phosphor_flutter: 2.1.0
 
   # Diagnostics
   logging: 1.3.0
@@ -52,6 +51,17 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  fonts:
+    # Phosphor icons, vendored. `phosphor_flutter` subclasses `IconData`, which Flutter
+    # 3.50 made a `final class`, so the package no longer compiles. See
+    # `lib/shared/icons/mori_icons.dart`.
+    - family: PhosphorRegular
+      fonts:
+        - asset: assets/fonts/Phosphor-Regular.ttf
+    - family: PhosphorFill
+      fonts:
+        - asset: assets/fonts/Phosphor-Fill.ttf
 
   # Geist / Geist Mono are not bundled yet — see docs/DESIGN.md §4 and CHANGELOG 0.2.0.
   # assets:

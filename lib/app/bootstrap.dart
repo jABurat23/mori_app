@@ -1,12 +1,15 @@
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../core/l10n/mori_strings.dart';
 import '../core/logging/app_logger.dart';
 import '../core/utilities/single_instance.dart';
 import 'mori_app.dart';
+import 'shell/window_material.dart';
 import 'theme/spacing.dart';
 
 /// Everything that must happen before the first frame.
@@ -28,18 +31,37 @@ Future<void> bootstrap() async {
 
   _configureWindow();
 
+  // Resolved before the first frame so the window never flashes the wrong material.
+  // `ThemeMode.system` is the only preference that exists until the settings table
+  // lands, so the platform brightness is the correct initial guess.
+  await MoriWindowMaterial.initialize(
+    isDark: PlatformDispatcher.instance.platformBrightness == Brightness.dark,
+  );
+
+  // The runner shows the window from its first-frame callback, so nothing here calls
+  // `show()`: doing so would present an empty window before Flutter has painted.
   runApp(const ProviderScope(child: MoriApp()));
 }
 
-/// Applies the window geometry from `docs/DESIGN.md` §3.4.
+/// Applies the window geometry and chrome from `docs/DESIGN.md` §3.4.
 ///
-/// Title bar stays native until the custom shell exists — a hidden bar with no caption
-/// buttons would leave the window unclosable.
+/// The native title bar is hidden here because [MoriTitleBar] replaces it. That is only
+/// safe because the custom bar draws minimize, maximize and close itself — a hidden bar
+/// with no caption buttons would leave the window unclosable.
 void _configureWindow() {
-  final window = WindowManager.instance.getCurrent();
+  final Window? window;
+  try {
+    window = WindowManager.instance.getCurrent();
+  } catch (error, stackTrace) {
+    AppLogger.log.warning(
+      'No native window at bootstrap; using runner defaults.',
+      error,
+      stackTrace,
+    );
+    return;
+  }
+
   if (window == null) {
-    // The Windows runner still creates and shows its default window, so this is not
-    // fatal; it only means the geometry tokens were not applied.
     AppLogger.log.warning(
       'No native window at bootstrap; using runner defaults.',
     );
@@ -47,10 +69,11 @@ void _configureWindow() {
   }
 
   window
-    ..title = 'MORI'
+    ..title = MoriStrings.appName
+    ..titleBarStyle = TitleBarStyle.hidden
     ..minimumSize = MoriSpacing.minimumWindowSize.toNative()
     ..center();
 
+  window.setCornerPreference(WindowCornerPreference.round);
   window.setSize(MoriSpacing.designWindowSize.toNative(), false);
-  window.show();
 }

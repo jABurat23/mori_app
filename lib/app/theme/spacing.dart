@@ -34,6 +34,10 @@ abstract final class MoriSpacing {
   static const double sidebarCollapsed = 68;
   static const double gridGap = 20;
 
+  /// Width of one window caption button. Close to the Windows 11 default of 46, rounded
+  /// onto the 4px grid.
+  static const double captionButtonWidth = 48;
+
   /// Below this logical width the sidebar force-collapses.
   static const double sidebarAutoCollapseBelow = 1200;
 
