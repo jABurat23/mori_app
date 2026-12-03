@@ -3,7 +3,7 @@
 **Purpose:** Handoff context for a reviewer agent auditing the MORI codebase and database schema.
 **Project:** MORI — standalone Windows desktop manga/manhwa reader (Flutter + Dart)
 **Version:** `0.4.2+1` (`pubspec.yaml`)
-**Git state:** Working tree clean, last commit `593053b fix(database): resolve cascade contradiction, add FK indexes and CHECK constraints`
+**Git state:** Working tree clean, last commit `094771b fix(database): pre-audit cleanup`
 **Date generated:** Thu Dec 03 2026
 
 ---
