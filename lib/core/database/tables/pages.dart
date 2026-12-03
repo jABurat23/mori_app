@@ -29,4 +29,9 @@ class Pages extends Table {
 
   @override
   Set<Column> get primaryKey => {chapterId, pageIndex};
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (json_valid(headers))',
+  ];
 }

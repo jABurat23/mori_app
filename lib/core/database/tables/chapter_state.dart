@@ -26,4 +26,9 @@ class ChapterState extends Table {
 
   @override
   Set<Column> get primaryKey => {chapterId};
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (progress_fraction IS NULL OR (progress_fraction >= 0.0 AND progress_fraction <= 1.0))',
+  ];
 }

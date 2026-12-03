@@ -48,6 +48,9 @@ class AppDatabase extends _$AppDatabase {
   /// `QueryExecutor` (native on Windows, IndexedDB on the web).
   AppDatabase() : super(driftDatabase(name: 'mori'));
 
+  /// For testing with an in-memory database.
+  AppDatabase.forTesting(super.executor);
+
   /// Schema version — starts at 1 (`docs/DATABASE.md` §1).
   @override
   int get schemaVersion => 1;
@@ -55,7 +58,7 @@ class AppDatabase extends _$AppDatabase {
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (Migrator m) async {
-      // Tables are auto-created by Drift from the @Table annotations.
+      await m.createAll();
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA journal_mode = WAL;');

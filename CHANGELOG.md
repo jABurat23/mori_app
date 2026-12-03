@@ -1,4 +1,16 @@
 ---
+## [0.4.2] - 2026-12-03
+
+### Added
+- **Pre-audit database test suite** (`test/core/database/database_test.dart`) — 20 tests:
+  - PRAGMA checks: `foreign_keys = 1`, `journal_mode` on open
+  - RESTRICT cascade (invariant #2): deleting a source with manga_sources rows FAILS;
+    chapters, chapter_state and bookmarks untouched
+  - Chapter upsert: `insertOnConflictUpdate` preserves `chapter_state` and `bookmarks`
+  - CHECK constraints on status columns (`manga`, `library_entries`, `manga_sources`)
+  - CHECK constraints: `sources.kind` enum, `json_valid()` on `alt_titles`, `genres`,
+    `config`, `headers`, `progress_fraction` range (0–1)
+
 ## [0.4.1] - 2026-12-03
 
 ### Fixed

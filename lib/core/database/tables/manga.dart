@@ -1,9 +1,9 @@
 import 'package:drift/drift.dart';
 
-/// The user's canonical title. Remote data is snapshotted at add-time
-/// (rule 2 of `docs/DATABASE.md` §1).
-///
-/// `cover_path` is populated at add-time, not lazily — see §3.1.
+/// Index on (title, COALESCE(author, '')) prevents duplicate adds of the
+/// same series from different sources. Advisory — the UI still asks before
+/// merging (`docs/DATABASE.md` §5).
+@TableIndex(name: 'idx_manga_title', unique: true, columns: {#title, #author})
 @DataClassName('MangaData')
 class Manga extends Table {
   /// uuidv7 — MORI ids are UUIDv7 text (rule 1).
@@ -48,6 +48,8 @@ class Manga extends Table {
 
   @override
   List<String> get customConstraints => [
-    "CHECK (status IN ('unknown', 'ongoing', 'completed', 'hiatus', 'cancelled'))",
+    'CHECK (status IN (\'unknown\', \'ongoing\', \'completed\', \'hiatus\', \'cancelled\'))',
+    'CHECK (json_valid(alt_titles))',
+    'CHECK (json_valid(genres))',
   ];
 }

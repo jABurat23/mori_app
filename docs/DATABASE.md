@@ -64,7 +64,10 @@ CREATE TABLE manga (
   cover_url      TEXT,                       -- remote fallback only
   cover_color    INTEGER,                    -- dominant ARGB for placeholder tint
   created_at     INTEGER NOT NULL,           -- epoch millis, UTC
-  updated_at     INTEGER NOT NULL
+  updated_at     INTEGER NOT NULL,
+  CHECK (status IN ('unknown', 'ongoing', 'completed', 'hiatus', 'cancelled')),
+  CHECK (json_valid(alt_titles)),
+  CHECK (json_valid(genres))
 );
 ```
 
@@ -84,7 +87,9 @@ CREATE TABLE sources (
   enabled       INTEGER NOT NULL DEFAULT 1,
   config        TEXT NOT NULL DEFAULT '{}',  -- json, adapter-owned
   installed_at  INTEGER NOT NULL,
-  updated_at    INTEGER NOT NULL
+  updated_at    INTEGER NOT NULL,
+  CHECK (kind IN ('builtin', 'local', 'extension')),
+  CHECK (json_valid(config))
 );
 ```
 
@@ -96,7 +101,7 @@ CREATE TABLE sources (
 CREATE TABLE manga_sources (
   id                     TEXT PRIMARY KEY,
   manga_id               TEXT NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
-  source_id              TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  source_id              TEXT NOT NULL REFERENCES sources(id) ON DELETE RESTRICT,
   source_manga_key       TEXT NOT NULL,
   source_url             TEXT,
   source_title           TEXT,               -- title as the source spells it
@@ -105,13 +110,18 @@ CREATE TABLE manga_sources (
   status                 TEXT NOT NULL DEFAULT 'ok',
                                              -- ok|stale|unavailable
   last_synced_at         INTEGER,
-  UNIQUE (source_id, source_manga_key)
+  UNIQUE (source_id, source_manga_key),
+  CHECK (status IN ('ok', 'stale', 'unavailable'))
 );
 ```
 
 `chapters` hangs off `manga_sources`, not `manga`. One series on three sources has three
 different chapter lists, numbering schemes, and page counts; flattening them onto
 `manga` is unrecoverable.
+
+Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disabled
+(`enabled = 0`) or marked unavailable, never deleted. This enforces rule 3: removing a
+source never deletes library data.
 
 ### 3.4 `chapters`
 
@@ -147,7 +157,8 @@ CREATE TABLE pages (
   height      INTEGER,
   byte_size   INTEGER,
   fetched_at  INTEGER,
-  PRIMARY KEY (chapter_id, page_index)
+  PRIMARY KEY (chapter_id, page_index),
+  CHECK (json_valid(headers))
 );
 ```
 
@@ -167,7 +178,8 @@ CREATE TABLE library_entries (
   notes            TEXT,
   added_at         INTEGER NOT NULL,
   last_read_at     INTEGER,
-  UNIQUE (manga_id)
+  UNIQUE (manga_id),
+  CHECK (status IN ('reading', 'completed', 'on_hold', 'plan_to_read', 'dropped'))
 );
 ```
 
@@ -184,7 +196,8 @@ CREATE TABLE chapter_state (
   is_completed       INTEGER NOT NULL DEFAULT 0,
   last_page_index    INTEGER,
   progress_fraction  REAL,                   -- 0.0–1.0 within the chapter
-  updated_at         INTEGER NOT NULL
+  updated_at         INTEGER NOT NULL,
+  CHECK (progress_fraction IS NULL OR (progress_fraction >= 0.0 AND progress_fraction <= 1.0))
 );
 ```
 
@@ -272,7 +285,7 @@ CREATE TABLE app_meta (
 );
 ```
 
-Keys: `schema_version`, `install_id`, `first_run_at`, `last_backup_at`,
+Keys: `install_id`, `first_run_at`, `last_backup_at`,
 `last_update_check_at`.
 
 ---
@@ -317,7 +330,7 @@ source. It is advisory — the UI still asks before merging.
 
 ## 6. Migrations
 
-- `schemaVersion` lives in Drift's `MigrationStrategy` and in `app_meta`.
+- `schemaVersion` lives in Drift's `MigrationStrategy` (tracked via `PRAGMA user_version`).
 - Every migration gets a test: build v(N-1), migrate, assert data survived.
 - Export schema snapshots (`build_runner` → `drift_schemas/`) and commit them. Verifying
   migrations against a real old schema is the only way to catch a broken `ALTER`.

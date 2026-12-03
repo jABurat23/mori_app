@@ -2,9 +2,41 @@
 
 **Purpose:** Handoff context for a reviewer agent auditing the MORI codebase and database schema.
 **Project:** MORI — standalone Windows desktop manga/manhwa reader (Flutter + Dart)
-**Version:** `0.4.1+1` (`pubspec.yaml`)
-**Git state:** Working tree clean, last commit `604d4bd feat(database): Drift schema per docs/DATABASE.md`
+**Version:** `0.4.2+1` (`pubspec.yaml`)
+**Git state:** Working tree clean, last commit `593053b fix(database): resolve cascade contradiction, add FK indexes and CHECK constraints`
 **Date generated:** Thu Dec 03 2026
+
+---
+
+## 0. Reviewer Instructions — Scope and Output Format
+
+**Normative contract:** `docs/DATABASE.md` is the authoritative schema specification. Check every table, index, view, and migration rule against it. The drift table definitions in `lib/core/database/tables/` should match the DDL in `docs/DATABASE.md` §3 exactly.
+
+**Severity levels:**
+- **Blocker:** data corruption, schema contradiction, or invariant violation. Must fix before shipping.
+- **Should fix:** performance, correctness, or maintainability issue. Fix before the DAO layer locks the shape in.
+- **Nit:** style, documentation, or minor improvement. Optional.
+
+**Explicit questions for the reviewer:**
+
+1. **Cascade contradiction (BLOCKER):** `manga_sources.source_id` was changed from `ON DELETE CASCADE` to `ON DELETE RESTRICT` to satisfy invariant #2 ("removing a source never deletes library data"). Is `RESTRICT` the right action, or should sources be soft-deleted (`enabled = 0`) with a separate cleanup job? Are there other cascade paths that could still delete library data?
+
+2. **Timestamps and REPLACE writes:**
+   - (a) Are all timestamps epoch millis? Check that no table uses Drift `dateTime()` (default = seconds) unless a millis converter is configured.
+   - (b) Are there any REPLACE-style writes (`insertOrReplace` / `INSERT OR REPLACE`) that could fire cascades? Chapter sync must use `insertOnConflictUpdate`, never REPLACE.
+
+3. **`bookmarks.manga_id` redundancy:** `bookmarks` stores both `manga_id` and `chapter_id`. `chapter_id` already joins to `manga_id` via `chapters`. Should `manga_id` be dropped to eliminate inconsistency risk, or kept for query convenience with a consistency check?
+
+4. **`is_read` vs `is_completed` semantics:** The difference between these two flags is not defined anywhere. Should one be derived from the other, or are they independent user actions?
+
+5. **Cross-source progress:** Progress is stored per source chapter. Reading chapter 50 on MangaDex then switching sources shows everything as unread. Should the DAO layer aggregate progress across sources for the same manga?
+
+6. **`pages.url` cache safety:** Sources like MangaDex hand out short-lived page URLs. Is `pages.url` safe to cache long-term, given that sources can issue short-lived URLs? Should URLs be treated as TTL'd using `fetched_at`?
+
+**Expected output format:**
+- For each finding: severity level, location (file:line), description, and recommended fix.
+- Group findings by: Blocker, Should fix, Nit.
+- Include a short "Schema v1 lock recommendation" — whether the current schema is stable enough to lock as v1 with drift_dev schema snapshots.
 
 ---
 
@@ -54,7 +86,7 @@ lib/
 ├── core/
 │   ├── database/                      // ← DATABASE SCHEMA LIVES HERE
 │   │   ├── app_database.dart          // Drift @DriftDatabase class, MigrationStrategy
-│   │   ├── tables/                    // 12 table definitions
+│   │   ├── tables/                    // 11 table definitions
 │   │   │   ├── app_meta.dart
 │   │   │   ├── bookmarks.dart
 │   │   │   ├── chapter_state.dart
@@ -81,7 +113,7 @@ lib/
 │   │   └── mori_icons.dart            // Phosphor glyphs declared directly (vendored fonts)
 │   ├── widgets/
 │   │   ├── mori_button.dart           // MoriButton (primary/secondary/ghost)
-│   │   ├── mori_focus_ring.dart       // 2px ring, 4px reserved padding
+│   │   ├── mori_focus_ring.dart       // MoriFocusRing (2px ring, 4px reserved padding)
 │   │   └── mori_page.dart             // MoriPage + MoriEmptyState
 │   └── extensions/
 ├── domain/                            // empty — entities + repo interfaces not yet built
@@ -132,6 +164,8 @@ PRAGMA temp_store = MEMORY;
 
 **Rule:** Remote metadata is snapshotted at add-time including the cover file. If the source dies, the library still renders.
 
+**CHECK constraints:** `status` enum, `json_valid(alt_titles)`, `json_valid(genres)`.
+
 ### 4.3 `sources` — installed adapters
 
 | Column | Type | Notes |
@@ -148,13 +182,15 @@ PRAGMA temp_store = MEMORY;
 
 **Rule:** `enabled = 0` never cascades — it only hides the source from Browse.
 
+**CHECK constraints:** `kind` enum, `json_valid(config)`.
+
 ### 4.4 `manga_sources` — one series, N source records
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | TEXT PK | |
 | `manga_id` | TEXT NOT NULL | REFERENCES `manga(id)` ON DELETE CASCADE |
-| `source_id` | TEXT NOT NULL | REFERENCES `sources(id)` ON DELETE CASCADE |
+| `source_id` | TEXT NOT NULL | REFERENCES `sources(id)` ON DELETE RESTRICT |
 | `source_manga_key` | TEXT NOT NULL | source's key for this series |
 | `source_url` | TEXT | nullable |
 | `source_title` | TEXT | title as the source spells it |
@@ -166,6 +202,10 @@ PRAGMA temp_store = MEMORY;
 **Constraint:** `UNIQUE (source_id, source_manga_key)`
 
 **Key design point:** `chapters` hangs off `manga_sources`, not `manga`. One series on three sources has three different chapter lists, numbering schemes, and page counts.
+
+Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disabled (`enabled = 0`) or marked unavailable, never deleted. This enforces rule 3: removing a source never deletes library data.
+
+**CHECK constraint:** `status` enum.
 
 ### 4.5 `chapters`
 
@@ -202,6 +242,8 @@ PRAGMA temp_store = MEMORY;
 
 **Constraint:** `PRIMARY KEY (chapter_id, page_index)`
 
+**CHECK constraint:** `json_valid(headers)`.
+
 **Rule:** Rows written only after a chapter is opened. `width`/`height` fill in on first load — enables double-page spread layout without layout jump.
 
 ### 4.7 `library_entries` — one per manga, not per source
@@ -218,6 +260,8 @@ PRAGMA temp_store = MEMORY;
 
 **Rule:** The library is a set of titles, not source entries. One series followed on two sources = one library card.
 
+**CHECK constraint:** `status` enum.
+
 ### 4.8 `chapter_state` — progress and read status
 
 | Column | Type | Notes |
@@ -228,6 +272,8 @@ PRAGMA temp_store = MEMORY;
 | `last_page_index` | INTEGER | nullable |
 | `progress_fraction` | REAL | 0.0–1.0 within chapter, relative (never pixel offset) |
 | `updated_at` | INTEGER NOT NULL | epoch millis |
+
+**CHECK constraint:** `progress_fraction BETWEEN 0 AND 1` (or NULL).
 
 **Rule:** One row per chapter, created on first open. Absence = unread. Writes are debounced (~500ms) and flushed on chapter close + window close.
 
@@ -282,7 +328,9 @@ Joins `chapter_state` → `chapters` → `manga_sources`. Columns: `chapter_id`,
 | `key` | TEXT PK | |
 | `value` | TEXT NOT NULL | |
 
-**Keys:** `schema_version`, `install_id`, `first_run_at`, `last_backup_at`, `last_update_check_at`.
+**Keys:** `install_id`, `first_run_at`, `last_backup_at`, `last_update_check_at`.
+
+**Note:** Schema version is tracked by Drift via `PRAGMA user_version` — not stored in `app_meta`.
 
 ---
 
@@ -300,7 +348,7 @@ Joins `chapter_state` → `chapters` → `manga_sources`. Columns: `chapter_id`,
 
 ## 6. What's Done vs Pending
 
-### Done (commits `0.1.0` → `0.4.0`)
+### Done (commits `0.1.0` → `0.4.2`)
 
 - Docs: `docs/DESIGN.md`, `docs/DATABASE.md`, `docs/SOURCES.md`, `AGENTS.md`, `CHANGELOG.md`
 - Flutter Windows project scaffolded, 21 pinned deps
@@ -314,9 +362,9 @@ Joins `chapter_state` → `chapters` → `manga_sources`. Columns: `chapter_id`,
 - **Drift database schema (11 tables + reading_history view)**
   - `manga_sources.source_id` uses `ON DELETE RESTRICT` (invariant #2 — removing a source never deletes library data)
   - Missing FK indexes added: `idx_manga_sources_manga`, `idx_bookmarks_manga`, `idx_bookmarks_chapter`, `idx_chapters_ms`, `idx_chapters_lang`, `idx_chapter_state_upd`, `idx_library_status`, `idx_library_added`, `idx_fetch_cache_expiry`
-  - CHECK constraints on `manga.status`, `library_entries.status`, `manga_sources.status`
+  - CHECK constraints on `manga.status`, `library_entries.status`, `manga_sources.status`, `sources.kind`, `sources.config`, `manga.alt_titles`, `manga.genres`, `pages.headers`, `chapter_state.progress_fraction`
   - Schema version tracked via Drift's `PRAGMA user_version` (not duplicated in `app_meta`)
-- Tests: 17 passing (WCAG contrast locks, shell behaviour)
+- Tests: 20 passing (database CRUD, CHECK constraints, RESTRICT cascade, upsert preservation) + 17 existing (WCAG contrast locks, shell behaviour) = 37 total
 
 ### Pending
 
@@ -347,7 +395,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (17 passing)
+# Run tests (37 passing)
 flutter test
 
 # Build Windows debug
@@ -363,34 +411,6 @@ flutter run -d windows
 - `window_manager` 0.7 is a rewrite on `nativeapi`: use `WindowManager.instance.getCurrent()`, not `windowManager` singleton or `WindowOptions`.
 - `flutter_secure_storage` is deferred — needs C++ ATL component (`Microsoft.VisualStudio.Component.VC.ATL`) which is not installed on this machine.
 - The `phosphor_flutter` package no longer compiles on Flutter 3.50 (subclasses `final class IconData`). Icons are vendored as font files + declared in `lib/shared/icons/mori_icons.dart`.
-
----
-
-### Reviewer Instructions — Scope and Output Format
-
-**Normative contract:** `docs/DATABASE.md` is the authoritative schema specification. Check every table, index, view, and migration rule against it. The drift table definitions in `lib/core/database/tables/` should match the DDL in `docs/DATABASE.md` §3 exactly.
-
-**Severity levels:**
-- **Blocker:** data corruption, schema contradiction, or invariant violation. Must fix before shipping.
-- **Should fix:** performance, correctness, or maintainability issue. Fix before the DAO layer locks the shape in.
-- **Nit:** style, documentation, or minor improvement. Optional.
-
-**Explicit questions for the reviewer:**
-
-1. **Cascade contradiction (BLOCKER):** `manga_sources.source_id` was changed from `ON DELETE CASCADE` to `ON DELETE RESTRICT` to satisfy invariant #2 ("removing a source never deletes library data"). Is `RESTRICT` the right action, or should sources be soft-deleted (`enabled = 0`) with a separate cleanup job? Are there other cascade paths that could still delete library data?
-
-2. **`app_meta.schema_version` duplication:** Removed — Drift tracks schema version via `PRAGMA user_version`. Is there any legitimate use case for a second schema version source of truth?
-
-3. **`bookmarks.manga_id` redundancy:** `bookmarks` stores both `manga_id` and `chapter_id`. `chapter_id` already joins to `manga_id` via `chapters`. Should `manga_id` be dropped to eliminate inconsistency risk, or kept for query convenience with a consistency check?
-
-4. **`is_read` vs `is_completed` semantics:** The difference between these two flags is not defined anywhere. Should one be derived from the other, or are they independent user actions?
-
-5. **Cross-source progress:** Progress is stored per source chapter. Reading chapter 50 on MangaDex then switching sources shows everything as unread. Should the DAO layer aggregate progress across sources for the same manga?
-
-**Expected output format:**
-- For each finding: severity level, location (file:line), description, and recommended fix.
-- Group findings by: Blocker, Should fix, Nit.
-- Include a short "Schema v1 lock recommendation" — whether the current schema is stable enough to lock as v1 with drift_dev schema snapshots.
 
 ---
 
@@ -431,7 +451,7 @@ Never edit or delete a released entry. Bump `version:` in `pubspec.yaml` to matc
 | File | Purpose |
 |---|---|
 | `lib/core/database/app_database.dart` | Drift database class + MigrationStrategy + PRAGMAs |
-| `lib/core/database/tables/*.dart` | 12 individual table definitions |
+| `lib/core/database/tables/*.dart` | 11 individual table definitions |
 | `lib/core/database/views/reading_history.dart` | reading_history view definition |
 | `lib/app/router/app_router.dart` | GoRouter + StatefulShellRoute.indexedStack |
 | `lib/app/bootstrap.dart` | Logging, single-instance lock, window config |

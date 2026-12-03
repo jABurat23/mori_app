@@ -28,4 +28,10 @@ class Sources extends Table {
 
   @override
   Set<Column> get primaryKey => {id};
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (kind IN (\'builtin\', \'local\', \'extension\'))',
+    'CHECK (json_valid(config))',
+  ];
 }
