@@ -5,7 +5,8 @@ import 'chapters.dart';
 /// Progress and read status. One row per chapter, created on first open
 /// (`docs/DATABASE.md` §3.7).
 ///
-/// `progress_fraction` is relative (0.0–1.0), never a pixel offset.
+/// Index on updated_at supports history queries ordered by read_at DESC.
+@TableIndex(name: 'idx_chapter_state_upd', columns: {#updatedAt})
 @DataClassName('ChapterStateData')
 class ChapterState extends Table {
   /// REFERENCES chapters(id) ON DELETE CASCADE, PRIMARY KEY

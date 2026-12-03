@@ -4,6 +4,11 @@ import 'manga_sources.dart';
 
 /// Keep both `number` and `number_display`. Sorting needs a number; display
 /// needs the original (`docs/DATABASE.md` §3.4).
+///
+/// Index on manga_source_id supports listing chapters for a source without
+/// table scans. Index on (manga_source_id, lang) supports language filtering.
+@TableIndex(name: 'idx_chapters_ms', columns: {#mangaSourceId})
+@TableIndex(name: 'idx_chapters_lang', columns: {#mangaSourceId, #lang})
 @DataClassName('ChapterData')
 class Chapters extends Table {
   TextColumn get id => text()();

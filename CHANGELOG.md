@@ -1,4 +1,22 @@
 ---
+## [0.4.1] - 2026-12-03
+
+### Fixed
+- **Cascade contradiction (invariant #2):** `manga_sources.source_id` changed from
+  `ON DELETE CASCADE` to `ON DELETE RESTRICT`. Removing a source can no longer wipe
+  chapters, chapter state, or bookmarks. Sources are disabled or marked unavailable,
+  never deleted.
+- Removed duplicate `app_meta.schema_version` — Drift tracks schema version via
+  `PRAGMA user_version` (`docs/DATABASE.md` §3.12).
+- Added missing FK indexes so cascading deletes don't table-scan:
+  `idx_manga_sources_manga`, `idx_bookmarks_manga`, `idx_bookmarks_chapter`,
+  `idx_chapters_ms`, `idx_chapters_lang`, `idx_chapter_state_upd`,
+  `idx_library_status`, `idx_library_added`, `idx_fetch_cache_expiry`.
+- Added CHECK constraints on `manga.status`, `library_entries.status`, and
+  `manga_sources.status` to enforce enum-style values at the schema level.
+
+---
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

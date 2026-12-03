@@ -45,4 +45,9 @@ class Manga extends Table {
 
   @override
   Set<Column> get primaryKey => {id};
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (status IN ('unknown', 'ongoing', 'completed', 'hiatus', 'cancelled'))",
+  ];
 }

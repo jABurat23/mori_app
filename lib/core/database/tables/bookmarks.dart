@@ -4,6 +4,8 @@ import 'chapters.dart';
 import 'manga.dart';
 
 @DataClassName('BookmarkData')
+@TableIndex(name: 'idx_bookmarks_manga', columns: {#mangaId})
+@TableIndex(name: 'idx_bookmarks_chapter', columns: {#chapterId})
 class Bookmarks extends Table {
   TextColumn get id => text()();
 

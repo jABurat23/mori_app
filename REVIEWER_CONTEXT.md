@@ -1,0 +1,450 @@
+# MORI — Reviewer Context Package
+
+**Purpose:** Handoff context for a reviewer agent auditing the MORI codebase and database schema.
+**Project:** MORI — standalone Windows desktop manga/manhwa reader (Flutter + Dart)
+**Version:** `0.4.1+1` (`pubspec.yaml`)
+**Git state:** Working tree clean, last commit `604d4bd feat(database): Drift schema per docs/DATABASE.md`
+**Date generated:** Thu Dec 03 2026
+
+---
+
+## 1. Project Overview
+
+MORI is a standalone Windows desktop manga/manhwa reader. Local-first, no accounts, no backend. Tagline: *Your library. Your pace.*
+
+**Platform:** Windows 10/11 first (Android later, future).
+**Framework:** Flutter 3.50.1, Dart 3.14.0.
+**Custom design system** — not Material defaults.
+
+---
+
+## 2. Tech Stack (pinned exactly, no carets in `pubspec.yaml`)
+
+| Concern | Choice | Version |
+|---|---|---|
+| Framework | Flutter (Windows) | 3.50.1 |
+| State | Riverpod 3 (`Notifier`/`AsyncNotifier`) | 3.5.0 |
+| Navigation | GoRouter (`StatefulShellRoute.indexedStack`) | 18.1.5 |
+| Database | SQLite + Drift | drift 2.35.4, drift_flutter 0.3.1 |
+| HTTP | Dio | 5.11.1 |
+| Models | Freezed 3 + json_serializable | freezed 4.0.3 |
+| Paths / files | `path_provider`, `file_selector`, `archive` | 2.1.6 / 1.1.0 / 4.7.1 |
+| Window | `window_manager` + `flutter_acrylic` | 0.7.2 / 1.1.4 |
+| Icons | Vendored Phosphor fonts (not `phosphor_flutter` pkg) | — |
+| Logging | `logging` (local rotating files, 7-day retention) | 1.3.0 |
+| Tests | `flutter_test`, Drift in-memory | flutter_lints 6.0.0 |
+
+**Important:** `package:flutter/material.dart` is deprecated in Flutter 3.47+. Everything imports `package:material_ui/material_ui.dart` instead.
+
+---
+
+## 3. Project Structure (feature-first layered)
+
+```
+lib/
+├── main.dart                          // entry: bootstrap() → runApp
+├── app/
+│   ├── bootstrap.dart                 // logging, single-instance lock, window config
+│   ├── mori_app.dart                  // MaterialApp.router + theme + router
+│   ├── router/
+│   │   └── app_router.dart            // GoRouter with StatefulShellRoute.indexedStack
+│   └── theme/                         // MoriPalette, MoriColors, MoriType, MoriSpacing,
+│       │                              // MoriRadii, MoriMotion, MoriTheme
+│       └── theme_mode.dart            // ThemeModeController (Riverpod Notifier)
+├── core/
+│   ├── database/                      // ← DATABASE SCHEMA LIVES HERE
+│   │   ├── app_database.dart          // Drift @DriftDatabase class, MigrationStrategy
+│   │   ├── tables/                    // 12 table definitions
+│   │   │   ├── app_meta.dart
+│   │   │   ├── bookmarks.dart
+│   │   │   ├── chapter_state.dart
+│   │   │   ├── chapters.dart
+│   │   │   ├── library_entries.dart
+│   │   │   ├── manga.dart
+│   │   │   ├── manga_sources.dart
+│   │   │   ├── pages.dart
+│   │   │   ├── settings.dart
+│   │   │   ├── source_fetch_cache.dart
+│   │   │   └── sources.dart
+│   │   └── views/
+│   │       └── reading_history.dart   // reading_history (view, not table)
+│   ├── logging/
+│   │   └── app_logger.dart            // local file logging, rotating 7 days
+│   ├── platform/
+│   │   └── windows_capabilities.dart  // OS build detection for Mica support
+│   ├── l10n/
+│   │   └── mori_strings.dart          // all user-visible strings (single lookup)
+│   └── utilities/
+│       └── single_instance.dart       // loopback port lock (47821)
+├── shared/
+│   ├── icons/
+│   │   └── mori_icons.dart            // Phosphor glyphs declared directly (vendored fonts)
+│   ├── widgets/
+│   │   ├── mori_button.dart           // MoriButton (primary/secondary/ghost)
+│   │   ├── mori_focus_ring.dart       // 2px ring, 4px reserved padding
+│   │   └── mori_page.dart             // MoriPage + MoriEmptyState
+│   └── extensions/
+├── domain/                            // empty — entities + repo interfaces not yet built
+├── data/                              // empty — repositories + sources not yet built
+└── features/
+    ├── home/presentation/home_screen.dart       // empty state
+    └── library/presentation/library_screen.dart // empty state
+```
+
+**Generated code** (`.g.dart`, `.freezed.dart`) is produced by `build_runner` and is gitignored (not committed).
+
+---
+
+## 4. Database Schema (focus of review)
+
+All tables live under `lib/core/database/tables/`. The database class is `lib/core/database/app_database.dart`.
+
+### 4.1 Connection settings (enforced in `beforeOpen`, per `docs/DATABASE.md` §2)
+
+```sql
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+PRAGMA synchronous = NORMAL;
+PRAGMA busy_timeout = 5000;
+PRAGMA temp_store = MEMORY;
+```
+
+**Critical:** `foreign_keys = ON` is easy to forget and silently disables every `ON DELETE CASCADE`. A startup test should assert it.
+
+### 4.2 `manga` — the user's canonical title
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | uuidv7 |
+| `title` | TEXT NOT NULL | snapshot at add-time |
+| `alt_titles` | TEXT NOT NULL DEFAULT `'[]'` | JSON array |
+| `description` | TEXT | nullable |
+| `author` | TEXT | nullable |
+| `artist` | TEXT | nullable |
+| `genres` | TEXT NOT NULL DEFAULT `'[]'` | JSON array |
+| `status` | TEXT NOT NULL DEFAULT `'unknown'` | unknown\|ongoing\|completed\|hiatus\|cancelled |
+| `year` | INTEGER | nullable |
+| `cover_path` | TEXT | local file, downloaded at add-time |
+| `cover_url` | TEXT | remote fallback only |
+| `cover_color` | INTEGER | dominant ARGB for placeholder tint |
+| `created_at` | INTEGER NOT NULL | epoch millis, UTC |
+| `updated_at` | INTEGER NOT NULL | epoch millis, UTC |
+
+**Rule:** Remote metadata is snapshotted at add-time including the cover file. If the source dies, the library still renders.
+
+### 4.3 `sources` — installed adapters
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | `'local'`, `'mangadex'`, `'js:example.org'` |
+| `display_name` | TEXT NOT NULL | |
+| `version` | TEXT NOT NULL | |
+| `kind` | TEXT NOT NULL | `builtin\|local\|extension` |
+| `lang` | TEXT NOT NULL DEFAULT `'all'` | |
+| `enabled` | INTEGER NOT NULL DEFAULT 1 | `1=true`, `0=false` |
+| `config` | TEXT NOT NULL DEFAULT `'{}'` | JSON, adapter-owned |
+| `installed_at` | INTEGER NOT NULL | epoch millis |
+| `updated_at` | INTEGER NOT NULL | epoch millis |
+
+**Rule:** `enabled = 0` never cascades — it only hides the source from Browse.
+
+### 4.4 `manga_sources` — one series, N source records
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | |
+| `manga_id` | TEXT NOT NULL | REFERENCES `manga(id)` ON DELETE CASCADE |
+| `source_id` | TEXT NOT NULL | REFERENCES `sources(id)` ON DELETE CASCADE |
+| `source_manga_key` | TEXT NOT NULL | source's key for this series |
+| `source_url` | TEXT | nullable |
+| `source_title` | TEXT | title as the source spells it |
+| `latest_chapter_number` | REAL | for Updates detection |
+| `chapter_count` | INTEGER | |
+| `status` | TEXT NOT NULL DEFAULT `'ok'` | ok\|stale\|unavailable |
+| `last_synced_at` | INTEGER | nullable |
+
+**Constraint:** `UNIQUE (source_id, source_manga_key)`
+
+**Key design point:** `chapters` hangs off `manga_sources`, not `manga`. One series on three sources has three different chapter lists, numbering schemes, and page counts.
+
+### 4.5 `chapters`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | |
+| `manga_source_id` | TEXT NOT NULL | REFERENCES `manga_sources(id)` ON DELETE CASCADE |
+| `source_chapter_key` | TEXT NOT NULL | source's chapter key |
+| `number` | REAL | parsed; null if unparseable |
+| `number_display` | TEXT NOT NULL | `'12.5'`, `'Oneshot'`, `'Extra 1'` |
+| `title` | TEXT | nullable |
+| `volume` | TEXT | nullable |
+| `lang` | TEXT | nullable |
+| `page_count` | INTEGER | nullable |
+| `published_at` | INTEGER | nullable |
+| `fetched_at` | INTEGER NOT NULL DEFAULT 0 | epoch millis |
+
+**Constraint:** `UNIQUE (manga_source_id, source_chapter_key)`
+
+**Rule:** Keep both `number` and `number_display`. Sorting needs a number; display needs the original.
+
+### 4.6 `pages` — dimension cache
+
+| Column | Type | Notes |
+|---|---|---|
+| `chapter_id` | TEXT NOT NULL | part of composite PK; REFERENCES `chapters(id)` ON DELETE CASCADE |
+| `page_index` | INTEGER NOT NULL | part of composite PK |
+| `url` | TEXT NOT NULL | |
+| `headers` | TEXT NOT NULL DEFAULT `'{}'` | JSON; Referer etc. |
+| `width` | INTEGER | nullable |
+| `height` | INTEGER | nullable |
+| `byte_size` | INTEGER | nullable |
+| `fetched_at` | INTEGER | nullable |
+
+**Constraint:** `PRIMARY KEY (chapter_id, page_index)`
+
+**Rule:** Rows written only after a chapter is opened. `width`/`height` fill in on first load — enables double-page spread layout without layout jump.
+
+### 4.7 `library_entries` — one per manga, not per source
+
+| Column | Type | Notes |
+|---|---|---|
+| `manga_id` | TEXT PK | REFERENCES `manga(id)` ON DELETE CASCADE |
+| `status` | TEXT NOT NULL DEFAULT `'plan_to_read'` | reading\|completed\|on_hold\|plan_to_read\|dropped |
+| `is_favorite` | INTEGER NOT NULL DEFAULT 0 | `0\|1` |
+| `sort_order` | INTEGER | manual ordering; null = auto |
+| `notes` | TEXT | nullable |
+| `added_at` | INTEGER NOT NULL | epoch millis |
+| `last_read_at` | INTEGER | nullable |
+
+**Rule:** The library is a set of titles, not source entries. One series followed on two sources = one library card.
+
+### 4.8 `chapter_state` — progress and read status
+
+| Column | Type | Notes |
+|---|---|---|
+| `chapter_id` | TEXT PK | REFERENCES `chapters(id)` ON DELETE CASCADE |
+| `is_read` | INTEGER NOT NULL DEFAULT 0 | `0\|1` |
+| `is_completed` | INTEGER NOT NULL DEFAULT 0 | `0\|1` |
+| `last_page_index` | INTEGER | nullable |
+| `progress_fraction` | REAL | 0.0–1.0 within chapter, relative (never pixel offset) |
+| `updated_at` | INTEGER NOT NULL | epoch millis |
+
+**Rule:** One row per chapter, created on first open. Absence = unread. Writes are debounced (~500ms) and flushed on chapter close + window close.
+
+### 4.9 `reading_history` — view, not a table
+
+Joins `chapter_state` → `chapters` → `manga_sources`. Columns: `chapter_id`, `manga_source_id`, `manga_id`, `last_page_index`, `progress_fraction`, `is_completed`, `read_at` (alias for `updated_at`).
+
+**Order by `read_at DESC` for the History screen.**
+
+### 4.10 `bookmarks`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | |
+| `manga_id` | TEXT NOT NULL | REFERENCES `manga(id)` ON DELETE CASCADE |
+| `chapter_id` | TEXT NOT NULL | REFERENCES `chapters(id)` ON DELETE CASCADE |
+| `page_index` | INTEGER NOT NULL | |
+| `note` | TEXT | nullable |
+| `thumbnail_path` | TEXT | optional local thumb |
+| `created_at` | INTEGER NOT NULL | epoch millis |
+
+### 4.11 `settings` — typed key/value
+
+| Column | Type | Notes |
+|---|---|---|
+| `key` | TEXT PK | |
+| `value` | TEXT NOT NULL | |
+| `updated_at` | INTEGER NOT NULL | epoch millis |
+
+**Note:** Window geometry lives here too (`window.x`, `window.y`, `window.w`, `window.h`, `window.maximized`, `sidebar.collapsed`). Must be validated against connected monitors on restore.
+
+### 4.12 `source_fetch_cache`
+
+| Column | Type | Notes |
+|---|---|---|
+| `cache_key` | TEXT PK | sha256(source_id + method + url + body) |
+| `source_id` | TEXT NOT NULL | |
+| `url` | TEXT NOT NULL | |
+| `status_code` | INTEGER NOT NULL DEFAULT 0 | |
+| `etag` | TEXT | nullable |
+| `last_modified` | TEXT | nullable |
+| `content_type` | TEXT | nullable |
+| `body_path` | TEXT | file under `cache/http/` for bodies > 64KB |
+| `body_inline` | TEXT | inline for small bodies |
+| `fetched_at` | INTEGER NOT NULL | epoch millis |
+| `expires_at` | INTEGER | nullable |
+
+### 4.13 `app_meta`
+
+| Column | Type | Notes |
+|---|---|---|
+| `key` | TEXT PK | |
+| `value` | TEXT NOT NULL | |
+
+**Keys:** `schema_version`, `install_id`, `first_run_at`, `last_backup_at`, `last_update_check_at`.
+
+---
+
+## 5. Key Architectural Invariants (`docs/AGENTS.md` §2)
+
+1. **The reader never imports a source.** It consumes `ReaderPage` values only.
+2. **Removing a source never deletes library data.** Disable and mark unavailable; never cascade into `manga`, `chapters`, `chapter_state`, or `bookmarks`.
+3. **MORI ids are UUIDv7 text.** Remote ids are stored, never used as primary keys.
+4. **Remote metadata is snapshotted at add-time**, including the cover file.
+5. **No network call outside the source layer**, and every one goes through the host HTTP client.
+6. **No telemetry, analytics, or crash reporting.** Logs are local files only.
+7. **Design tokens only.** No hardcoded colours, radii, durations, or spacing in feature code.
+
+---
+
+## 6. What's Done vs Pending
+
+### Done (commits `0.1.0` → `0.4.0`)
+
+- Docs: `docs/DESIGN.md`, `docs/DATABASE.md`, `docs/SOURCES.md`, `AGENTS.md`, `CHANGELOG.md`
+- Flutter Windows project scaffolded, 21 pinned deps
+- Full design-token layer (palette, semantic colours, type, spacing, radii, motion, theme)
+- `bootstrap()` with local logging, single-instance port lock, window geometry
+- Custom title bar + collapsible sidebar (240px ↔ 68px) + `StatefulShellRoute.indexedStack`
+- Keyboard shortcuts: `Ctrl+1..5`, `Ctrl+B`, `Ctrl+,`
+- Mica / solid fallback via `WindowsCapabilities`
+- MoriButton, MoriFocusRing, MoriPage, MoriEmptyState
+- HomeScreen and LibraryScreen (empty states only)
+- **Drift database schema (11 tables + reading_history view)**
+  - `manga_sources.source_id` uses `ON DELETE RESTRICT` (invariant #2 — removing a source never deletes library data)
+  - Missing FK indexes added: `idx_manga_sources_manga`, `idx_bookmarks_manga`, `idx_bookmarks_chapter`, `idx_chapters_ms`, `idx_chapters_lang`, `idx_chapter_state_upd`, `idx_library_status`, `idx_library_added`, `idx_fetch_cache_expiry`
+  - CHECK constraints on `manga.status`, `library_entries.status`, `manga_sources.status`
+  - Schema version tracked via Drift's `PRAGMA user_version` (not duplicated in `app_meta`)
+- Tests: 17 passing (WCAG contrast locks, shell behaviour)
+
+### Pending
+
+- FTS5 `manga_fts` virtual table + sync triggers (`docs/DATABASE.md` §4)
+- Drift repository/DAO layer (manga/chapter CRUD, progress writes)
+- Library grid loaded state (currently only empty state)
+- Source adapters: Local Files CBZ/ZIP + MangaDex
+- Reader (vertical + paged, no sidebar/chrome)
+- Progress + history features
+- Backup/restore (`.moribackup` zip format)
+- Geist/Geist Mono font bundling
+- `MoriShape` continuous corners (currently `BorderRadius` stopgap)
+
+---
+
+## 7. Build & Test Commands
+
+```powershell
+# Prepend Flutter to PATH (required in this environment)
+$env:Path = "C:\src\flutter\bin;$env:Path"
+
+# Get dependencies
+flutter pub get
+
+# Generate Drift/Freezed/JSON code
+dart run build_runner build
+
+# Analyze (must be clean before commit)
+flutter analyze
+
+# Run tests (17 passing)
+flutter test
+
+# Build Windows debug
+flutter build windows --debug
+
+# Run the app
+flutter run -d windows
+```
+
+**Environment gotchas:**
+- `sqlite3_flutter_libs` is EOL (`0.6.0+eol`). SQLite ships via `sqlite3` 3.x native assets from `drift_flutter`. Do not re-add it.
+- `riverpod_lint`/`custom_lint` are unusable against Riverpod 3.5.0 (`analyzer_plugin` conflict). Dropped.
+- `window_manager` 0.7 is a rewrite on `nativeapi`: use `WindowManager.instance.getCurrent()`, not `windowManager` singleton or `WindowOptions`.
+- `flutter_secure_storage` is deferred — needs C++ ATL component (`Microsoft.VisualStudio.Component.VC.ATL`) which is not installed on this machine.
+- The `phosphor_flutter` package no longer compiles on Flutter 3.50 (subclasses `final class IconData`). Icons are vendored as font files + declared in `lib/shared/icons/mori_icons.dart`.
+
+---
+
+### Reviewer Instructions — Scope and Output Format
+
+**Normative contract:** `docs/DATABASE.md` is the authoritative schema specification. Check every table, index, view, and migration rule against it. The drift table definitions in `lib/core/database/tables/` should match the DDL in `docs/DATABASE.md` §3 exactly.
+
+**Severity levels:**
+- **Blocker:** data corruption, schema contradiction, or invariant violation. Must fix before shipping.
+- **Should fix:** performance, correctness, or maintainability issue. Fix before the DAO layer locks the shape in.
+- **Nit:** style, documentation, or minor improvement. Optional.
+
+**Explicit questions for the reviewer:**
+
+1. **Cascade contradiction (BLOCKER):** `manga_sources.source_id` was changed from `ON DELETE CASCADE` to `ON DELETE RESTRICT` to satisfy invariant #2 ("removing a source never deletes library data"). Is `RESTRICT` the right action, or should sources be soft-deleted (`enabled = 0`) with a separate cleanup job? Are there other cascade paths that could still delete library data?
+
+2. **`app_meta.schema_version` duplication:** Removed — Drift tracks schema version via `PRAGMA user_version`. Is there any legitimate use case for a second schema version source of truth?
+
+3. **`bookmarks.manga_id` redundancy:** `bookmarks` stores both `manga_id` and `chapter_id`. `chapter_id` already joins to `manga_id` via `chapters`. Should `manga_id` be dropped to eliminate inconsistency risk, or kept for query convenience with a consistency check?
+
+4. **`is_read` vs `is_completed` semantics:** The difference between these two flags is not defined anywhere. Should one be derived from the other, or are they independent user actions?
+
+5. **Cross-source progress:** Progress is stored per source chapter. Reading chapter 50 on MangaDex then switching sources shows everything as unread. Should the DAO layer aggregate progress across sources for the same manga?
+
+**Expected output format:**
+- For each finding: severity level, location (file:line), description, and recommended fix.
+- Group findings by: Blocker, Should fix, Nit.
+- Include a short "Schema v1 lock recommendation" — whether the current schema is stable enough to lock as v1 with drift_dev schema snapshots.
+
+---
+
+## 8. Changelog Rule (mandatory)
+
+Every commit must produce a new version entry in `CHANGELOG.md` in the same commit. Format:
+
+```
+## [0.X.Y] - YYYY-MM-DD
+### Added
+- ...
+### Changed
+- ...
+### Fixed
+- ...
+```
+
+Never edit or delete a released entry. Bump `version:` in `pubspec.yaml` to match.
+
+---
+
+## 9. Review Checklist (per `docs/AGENTS.md` §7 Definition of Done)
+
+- [ ] `flutter analyze` clean, `dart format` applied
+- [ ] New logic has a unit test; new widget has a widget or golden test
+- [ ] No new dependency without a note in the commit body explaining why
+- [ ] Eight states implemented for new interactive components
+- [ ] Empty/loading/error/loaded implemented for new collection surfaces
+- [ ] Works at 1100px width and at 150% display scaling
+- [ ] Keyboard reachable, focus ring visible, tooltip present if icon-only
+- [ ] `CHANGELOG.md` has a new version entry; `pubspec.yaml` version matches
+- [ ] Relevant doc updated (`DESIGN.md`, `DATABASE.md`, or `SOURCES.md`)
+
+---
+
+## 10. Key Files for Review
+
+| File | Purpose |
+|---|---|
+| `lib/core/database/app_database.dart` | Drift database class + MigrationStrategy + PRAGMAs |
+| `lib/core/database/tables/*.dart` | 12 individual table definitions |
+| `lib/core/database/views/reading_history.dart` | reading_history view definition |
+| `lib/app/router/app_router.dart` | GoRouter + StatefulShellRoute.indexedStack |
+| `lib/app/bootstrap.dart` | Logging, single-instance lock, window config |
+| `lib/app/theme/*.dart` | Design tokens (palette, colours, type, spacing, radii, motion) |
+| `lib/shared/widgets/mori_button.dart` | MoriButton component |
+| `lib/shared/widgets/mori_focus_ring.dart` | MoriFocusRing component |
+| `lib/shared/icons/mori_icons.dart` | Vendored Phosphor icon constants |
+| `lib/core/l10n/mori_strings.dart` | All user-visible strings |
+| `lib/core/platform/windows_capabilities.dart` | OS build detection (Mica support) |
+| `lib/core/utilities/single_instance.dart` | Loopback port lock |
+| `docs/DATABASE.md` | Normative database contract |
+| `docs/DESIGN.md` | Normative design contract |
+| `docs/SOURCES.md` | Source adapter contract |
+| `AGENTS.md` | Agent/human contributor instructions |
+| `CHANGELOG.md` | Versioned changelog (append-only) |
+| `pubspec.yaml` | Pinned dependencies + version |

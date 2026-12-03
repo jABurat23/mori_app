@@ -5,7 +5,10 @@ import 'manga.dart';
 /// One per manga, not per source. The library is a set of titles
 /// (`docs/DATABASE.md` §3.6).
 ///
-/// UNIQUE (manga_id) enforced by primary key.
+/// Indexes on status and added_at support library listing and sorting without
+/// table scans.
+@TableIndex(name: 'idx_library_status', columns: {#status})
+@TableIndex(name: 'idx_library_added', columns: {#addedAt})
 @DataClassName('LibraryEntryData')
 class LibraryEntries extends Table {
   /// REFERENCES manga(id) ON DELETE CASCADE
@@ -28,4 +31,9 @@ class LibraryEntries extends Table {
 
   @override
   Set<Column> get primaryKey => {mangaId};
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (status IN ('reading', 'completed', 'on_hold', 'plan_to_read', 'dropped'))",
+  ];
 }

@@ -2,7 +2,8 @@ import 'package:drift/drift.dart';
 
 /// Cache for source fetch responses (`docs/DATABASE.md` §3.11).
 ///
-/// cache_key = sha256(source_id + method + url + body)
+/// Index on expires_at supports cache cleanup queries.
+@TableIndex(name: 'idx_fetch_cache_expiry', columns: {#expiresAt})
 @DataClassName('FetchCacheData')
 class SourceFetchCache extends Table {
   TextColumn get cacheKey => text()();

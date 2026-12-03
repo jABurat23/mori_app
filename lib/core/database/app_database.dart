@@ -72,23 +72,8 @@ class AppDatabase extends _$AppDatabase {
     },
   );
 
-  /// Reads the current schema version from `app_meta`.
-  Future<int> getSchemaVersion() async {
-    final row = await select(appMeta).getSingleOrNull();
-    if (row == null) {
-      return 0;
-    }
-    return int.tryParse(row.value) ?? 0;
-  }
-
-  /// Insert the initial schema version record. Call once after the DB is first
-  /// created, before any app code reads it.
-  Future<void> setSchemaVersion(int version) async {
-    await into(appMeta).insert(
-      AppMetaCompanion.insert(
-        key: 'schema_version',
-        value: version.toString(),
-      ),
-    );
-  }
+/// Schema version is tracked by Drift via `PRAGMA user_version` — `app_meta`
+/// is reserved for `install_id`, `first_run_at`, `last_backup_at`,
+/// `last_update_check_at` (`docs/DATABASE.md` §3.12). Do not duplicate
+/// `schema_version` here; two sources of truth will drift apart.
 }
