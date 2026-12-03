@@ -1,1 +1,102 @@
----\n\n## [0.2.1] - 2026-12-02\n\n### Removed\n- Stray `.gitignore.mori.bak` left over from the `flutter create` scaffold, when the\n  existing `.gitignore` was temporarily moved aside to avoid being overwritten.\n\n---\n\n## [0.2.0] - 2026-12-02\n\n### Added\n- Flutter 3.50.1 Windows project using the layered structure from `AGENTS.md` §4.\n- Pinned dependency set: Riverpod 3.5.0, GoRouter 18.1.5, Drift 2.35.4, Dio 5.11.1,\n  Freezed 3.1.0, `window_manager` 0.7.2, `flutter_acrylic` 1.1.4, Phosphor 2.1.0.\n- Design tokens implemented from `docs/DESIGN.md`: `MoriPalette`, `MoriColors` (light and\n  dark), `MoriType`, `MoriSpacing`, `MoriRadii`, `MoriMotion`, `MoriTheme`.\n- `bootstrap()` with local file logging (7-day rotation), a single-instance port lock,\n  and window geometry.\n- Provisional `HomeScreen` that proves the theme, providers, and router work end to end.\n- Tests: WCAG contrast assertions for both themes, caption-size floor, app smoke test.\n\n### Changed\n- Light-theme text resolves through `Sage Ink` and `Terracotta Ink`; the decorative\n  palette colours are unreachable from `MoriColors`, so they cannot be used for text.\n- Window geometry constants move into `MoriSpacing` instead of the runner.\n\n### Removed\n- `sqlite3_flutter_libs` — it resolves to `0.6.0+eol` (\"not used anymore\"). SQLite is\n  bundled by `sqlite3` 3.x native assets, which `drift_flutter` already depends on.\n\n### Notes\n- Import `package:material_ui/material_ui.dart`, not `package:flutter.material.dart`;\n  the latter is deprecated as of Flutter 3.47.\n- `window_manager` 0.7 is a rewrite on `nativeapi`. There is no `windowManager`\n  singleton and no `WindowOptions`; use `WindowManager.instance.getCurrent()`.\n- `riverpod_lint` and `custom_lint` cannot be installed: their `analyzer_plugin` pins\n  conflict with Riverpod 3.5.0.\n- Geist and Geist Mono are not bundled yet. Type tokens name them and Flutter falls\n  back to the platform default until the font files are added.\n- Title bar is native until the custom shell lands in 0.3.0; a hidden bar without\n  caption buttons would make the window unclosable.\n- Windows builds need the Visual Studio C++ CMake component. It was missing on this\n  machine (the Build Tools install had been cancelled) and was added.\n\n---\n\n## [0.3.0] - 2026-12-02\n\n### Added\n- **Custom title bar** with Windows caption buttons (`MoriCaptionButton` / `WindowControls`).\n  The native title bar is hidden, replaced by a 40px high custom chrome with minimize,\n  maximize/restore and close buttons, wired to `window_manager`/`nativeapi`.\n- **Sidebar navigation** (`MoriSidebar`), collapsible 240px ↔ 68px by `MoriMotion.sidebar`\n  and force‑collapsed below 1200 logical pixels. Includes the six destinations from\n  `docs/DESIGN.md` §9: Home, Library, Browse, Updates, History, Settings.\n- **Keyboard shortcuts**: `Ctrl+1..5` and `Ctrl+B` (collapse/expand) and `Ctrl+,` (settings),\n  all wired through `CallbackShortcuts` in [AppShell].\n- **Mica / Acrylic** for the title bar, with a solid `surface` fallback on builds that\n  cannot paint Mica (silent degradation — no transparent‑chrome failures). Detects the\n  OS build number at start‑up via `WindowsCapabilities`.\n- **MoriFocusRing**: a 2px ring at a 2px offset from bounds, with 4px always‑reserved\n  padding so focus never shifts layout. Follows `docs/DESIGN.md` §8 focus‑visible rules.\n- **MoriButton**: `primary`, `secondary`, `ghost` variants, with hover / pressed / focus‑visible\n  states. Supports loading spinners and trailing icons.\n- **AppShell**: integrates title bar, sidebar and routed sections into a single consumer\n  widget. The reader renders outside the shell (`docs/DESIGN.md` §7) and is a sibling route\n  of the sidebar, not a branch.\n- **PendingSection**: one shared widget rather than four feature‑folder stubs. Sections\n  that have no product UI yet display an `empty` state explaining the next step.\n- **HomeScreen**: reads "Your library is empty" and offers the tagline.\n- **LibraryScreen**: reads "Your library is empty — add CBZ files or pull from MangaDex".\n- **Windows 11 caption‑button glyphs**: minimize (horizontal line), maximize (square), restore\n  (dual panes), close (X) — not macOS traffic lights.\n\n### Changed\n- Contrast tokens rewritten: `Sage` (#68745C) and `Terracotta` (#B77D62) are now decorative\n  only; `Sage Ink` (#606C55) and `Terracotta Ink` (#8F5A42) are the text‑safe partners.\n- Window height raised from 1200×680 to **1440×900** design target; minimum remains\n  1100×680, force‑collapse below 1200 logical pixels.\n- Sidebar logo label reflows with clipping rather than a reflowing Row, matching macOS\n  rail behaviour and eliminating the overflow‑by‑15px failure.\n- `MoriIcons`: the `phosphor_flutter` package (which subclasses `IconData`) was removed;\n  icons are declared directly against the vendored Phosphor‑Regular / Phosphor‑Fill fonts.\n- `window_manager` 0.7 `WindowCornerPreference.round` is set in `_configureWindow()` so\n  corners follow `MoriRadii` rounding, not the default square.\n\n### Fixed\n- Collapsed sidebar labels now show on hover via `Tooltip`, and their accelerator shortcut\n  is included (e.g. "Library · Ctrl+2"). No label remains permanently invisible.\n- Desktop keyboard `Ctrl+B` collapse now respects the 1200‑pixel auto‑collapse floor and\n  ignores the gesture rather than pretending to collapse on a too‑narrow window.\n- Changelog entry correctly references 0.3.0 with a single entry.\n\n--- 
+---
+## [0.4.0] - 2026-12-03
+
+### Added
+- **Drift database schema** following `docs/DATABASE.md` — all twelve tables plus
+  the `reading_history` view: `manga`, `sources`, `manga_sources`, `chapters`,
+  `pages`, `library_entries`, `chapter_state`, `bookmarks`, `settings`,
+  `source_fetch_cache`, `app_meta`.
+- PRAGMAs enforced on every open: `journal_mode = WAL`, `foreign_keys = ON`,
+  `synchronous = NORMAL`, `busy_timeout = 5000`, `temp_store = MEMORY`
+  (`docs/DATABASE.md` §2).
+- Foreign-key cascades follow ownership: deleting a `manga` cascades chapters,
+  pages, chapter state, and bookmarks; deleting a `source` cascades `manga_sources`.
+  `sources.enabled = 0` never cascades (`docs/DATABASE.md` §1 rule 3).
+- `reading_history` is a view joining `chapter_state` → `chapters` → `manga_sources`,
+  not a standalone table (`docs/DATABASE.md` §3.8).
+- Schema version starts at 1, stored in `app_meta` with key `schema_version`.
+- Migration strategy stubbed: no destructive migrations, ever (rule 4).
+
+---
+
+## [0.3.0] - 2026-12-02
+
+### Added
+- Custom title bar with Windows caption buttons (`MoriCaptionButton` / `WindowControls`).
+  The native title bar is hidden, replaced by a 40px high custom chrome with minimize,
+  maximize/restore and close buttons, wired to `window_manager`/`nativeapi`.
+- Sidebar navigation (`MoriSidebar`), collapsible 240px ↔ 68px by `MoriMotion.sidebar`
+  and force-collapsed below 1200 logical pixels. Includes the six destinations from
+  `docs/DESIGN.md` §9: Home, Library, Browse, Updates, History, Settings.
+- Keyboard shortcuts: `Ctrl+1..5`, `Ctrl+B` (collapse/expand), `Ctrl+,` (settings),
+  all wired through `CallbackShortcuts` in [AppShell].
+- Mica / Acrylic for the title bar, with a solid `surface` fallback on builds that
+  cannot paint Mica (silent degradation — no transparent-chrome failures).
+- MoriFocusRing: a 2px ring at a 2px offset from bounds, with 4px always-reserved
+  padding so focus never shifts layout. Follows `docs/DESIGN.md` §8 focus-visible rules.
+- MoriButton: `primary`, `secondary`, `ghost` variants, with hover / pressed /
+  focus-visible states. Supports loading spinners and trailing icons.
+- AppShell: integrates title bar, sidebar and routed sections into a single consumer
+  widget. The reader renders outside the shell (`docs/DESIGN.md` §7) and is a sibling
+  route of the sidebar, not a branch.
+- PendingSection: one shared widget rather than four feature-folder stubs.
+- HomeScreen and LibraryScreen with empty-state text.
+
+### Changed
+- Contrast tokens rewritten: `Sage` (#68745C) and `Terracotta` (#B77D62) are now
+  decorative only; `Sage Ink` (#606C55) and `Terracotta Ink` (#8F5A42) are the
+  text-safe partners.
+- Window design target raised to 1440×900; minimum remains 1100×680.
+- `MoriIcons`: the `phosphor_flutter` package (which subclasses `IconData`) was removed;
+  icons are declared directly against the vendored Phosphor-Regular / Phosphor-Fill fonts.
+
+### Fixed
+- Collapsed sidebar labels now show on hover via Tooltip, including the accelerator
+  shortcut (e.g. "Library · Ctrl+2").
+- Desktop keyboard `Ctrl+B` collapse respects the 1200-pixel auto-collapse floor.
+
+---
+
+## [0.2.1] - 2026-12-02
+
+### Removed
+- Stray `.gitignore.mori.bak` left over from the `flutter create` scaffold, when the
+  existing `.gitignore` was temporarily moved aside to avoid being overwritten.
+
+---
+
+## [0.2.0] - 2026-12-02
+
+### Added
+- Flutter 3.50.1 Windows project using the layered structure from `AGENTS.md` §4.
+- Pinned dependency set: Riverpod 3.5.0, GoRouter 18.1.5, Drift 2.35.4, Dio 5.11.1,
+  Freezed 3.1.0, `window_manager` 0.7.2, `flutter_acrylic` 1.1.4.
+- Design tokens implemented from `docs/DESIGN.md`: `MoriPalette`, `MoriColors` (light and
+  dark), `MoriType`, `MoriSpacing`, `MoriRadii`, `MoriMotion`, `MoriTheme`.
+- `bootstrap()` with local file logging (7-day rotation), a single-instance port lock,
+  and window geometry.
+- Provisional `HomeScreen` that proves the theme, providers, and router work end to end.
+- Tests: WCAG contrast assertions for both themes, caption-size floor, app smoke test.
+
+### Changed
+- Light-theme text resolves through `Sage Ink` and `Terracotta Ink`; the decorative
+  palette colours are unreachable from `MoriColors`, so they cannot be used for text.
+- Window geometry constants move into `MoriSpacing` instead of the runner.
+
+### Removed
+- `sqlite3_flutter_libs` — it resolves to `0.6.0+eol` ("not used anymore"). SQLite is
+  bundled by `sqlite3` 3.x native assets, which `drift_flutter` already depends on.
+
+### Notes
+- Import `package:material_ui/material_ui.dart`, not `package:flutter.material.dart`;
+  the latter is deprecated as of Flutter 3.47.
+- `window_manager` 0.7 is a rewrite on `nativeapi`. There is no `windowManager`
+  singleton and no `WindowOptions`; use `WindowManager.instance.getCurrent()`.
+- `riverpod_lint` and `custom_lint` cannot be installed: their `analyzer_plugin` pins
+  conflict with Riverpod 3.5.0.
+- Geist and Geist Mono are not bundled yet. Type tokens name them and Flutter falls
+  back to the platform default until the font files are added.
+- Title bar is native until the custom shell lands in 0.3.0; a hidden bar without
+  caption buttons would make the window unclosable.
+- Windows builds need the Visual Studio C++ CMake component. It was missing on this
+  machine (the Build Tools install had been cancelled) and was added.
