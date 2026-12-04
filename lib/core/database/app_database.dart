@@ -75,8 +75,8 @@ class AppDatabase extends _$AppDatabase {
     },
   );
 
-/// Schema version is tracked by Drift via `PRAGMA user_version` — `app_meta`
-/// is reserved for `install_id`, `first_run_at`, `last_backup_at`,
-/// `last_update_check_at` (`docs/DATABASE.md` §3.12). Do not duplicate
-/// `schema_version` here; two sources of truth will drift apart.
+  /// Schema version is tracked by Drift via `PRAGMA user_version` — `app_meta`
+  /// is reserved for `install_id`, `first_run_at`, `last_backup_at`,
+  /// `last_update_check_at` (`docs/DATABASE.md` §3.12). Do not duplicate
+  /// `schema_version` here; two sources of truth will drift apart.
 }

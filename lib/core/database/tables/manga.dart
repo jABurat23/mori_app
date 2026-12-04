@@ -1,9 +1,9 @@
 import 'package:drift/drift.dart';
 
-/// Index on (title, COALESCE(author, '')) prevents duplicate adds of the
-/// same series from different sources. Advisory — the UI still asks before
-/// merging (`docs/DATABASE.md` §5).
-@TableIndex(name: 'idx_manga_title', unique: true, columns: {#title, #author})
+/// Index on (title) — non-unique. Duplicate detection (same title + author)
+/// lives in the DAO merge flow, not the schema.
+/// See `docs/DATABASE.md` §5.
+@TableIndex(name: 'idx_manga_title', columns: {#title})
 @DataClassName('MangaData')
 class Manga extends Table {
   /// uuidv7 — MORI ids are UUIDv7 text (rule 1).

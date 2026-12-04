@@ -2,9 +2,9 @@
 
 **Purpose:** Handoff context for a reviewer agent auditing the MORI codebase and database schema.
 **Project:** MORI — standalone Windows desktop manga/manhwa reader (Flutter + Dart)
-**Version:** `0.4.2+1` (`pubspec.yaml`)
-**Git state:** Working tree clean, last commit `094771b fix(database): pre-audit cleanup`
-**Date generated:** Thu Dec 03 2026
+**Version:** `0.4.3+1` (`pubspec.yaml`)
+**Git state:** Working tree clean. Run `git log -1` for the latest commit hash.
+**Date generated:** Fri Dec 04 2026
 
 ---
 
@@ -175,7 +175,7 @@ PRAGMA temp_store = MEMORY;
 | `version` | TEXT NOT NULL | |
 | `kind` | TEXT NOT NULL | `builtin\|local\|extension` |
 | `lang` | TEXT NOT NULL DEFAULT `'all'` | |
-| `enabled` | INTEGER NOT NULL DEFAULT 1 | `1=true`, `0=false` |
+| `enabled` | BOOLEAN NOT NULL DEFAULT 1 | `1=true`, `0=false` |
 | `config` | TEXT NOT NULL DEFAULT `'{}'` | JSON, adapter-owned |
 | `installed_at` | INTEGER NOT NULL | epoch millis |
 | `updated_at` | INTEGER NOT NULL | epoch millis |
@@ -221,7 +221,7 @@ Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disable
 | `lang` | TEXT | nullable |
 | `page_count` | INTEGER | nullable |
 | `published_at` | INTEGER | nullable |
-| `fetched_at` | INTEGER NOT NULL DEFAULT 0 | epoch millis |
+| `fetched_at` | INTEGER NOT NULL | epoch millis |
 
 **Constraint:** `UNIQUE (manga_source_id, source_chapter_key)`
 
@@ -252,7 +252,7 @@ Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disable
 |---|---|---|
 | `manga_id` | TEXT PK | REFERENCES `manga(id)` ON DELETE CASCADE |
 | `status` | TEXT NOT NULL DEFAULT `'plan_to_read'` | reading\|completed\|on_hold\|plan_to_read\|dropped |
-| `is_favorite` | INTEGER NOT NULL DEFAULT 0 | `0\|1` |
+| `is_favorite` | BOOLEAN NOT NULL DEFAULT 0 | `1=true`, `0=false` |
 | `sort_order` | INTEGER | manual ordering; null = auto |
 | `notes` | TEXT | nullable |
 | `added_at` | INTEGER NOT NULL | epoch millis |
@@ -267,19 +267,18 @@ Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disable
 | Column | Type | Notes |
 |---|---|---|
 | `chapter_id` | TEXT PK | REFERENCES `chapters(id)` ON DELETE CASCADE |
-| `is_read` | INTEGER NOT NULL DEFAULT 0 | `0\|1` |
-| `is_completed` | INTEGER NOT NULL DEFAULT 0 | `0\|1` |
+| `is_read` | BOOLEAN NOT NULL DEFAULT 0 | `1=true`, `0=false` |
 | `last_page_index` | INTEGER | nullable |
 | `progress_fraction` | REAL | 0.0–1.0 within chapter, relative (never pixel offset) |
 | `updated_at` | INTEGER NOT NULL | epoch millis |
 
-**CHECK constraint:** `progress_fraction BETWEEN 0 AND 1` (or NULL).
+**CHECK constraint:** `progress_fraction BETWEEN 0 AND 1` (or NULL), `is_read IN (0, 1)`.
 
-**Rule:** One row per chapter, created on first open. Absence = unread. Writes are debounced (~500ms) and flushed on chapter close + window close.
+**Rule:** One row per chapter, created on first open. Absence = unread. `is_read` is set when the reader reaches the last page or the user marks the chapter read. "In progress" = row exists, `is_read = 0`, `progress > 0`. Writes are debounced (~500ms) and flushed on chapter close + window close.
 
 ### 4.9 `reading_history` — view, not a table
 
-Joins `chapter_state` → `chapters` → `manga_sources`. Columns: `chapter_id`, `manga_source_id`, `manga_id`, `last_page_index`, `progress_fraction`, `is_completed`, `read_at` (alias for `updated_at`).
+Joins `chapter_state` → `chapters` → `manga_sources`. Columns: `chapter_id`, `manga_source_id`, `manga_id`, `last_page_index`, `progress_fraction`, `is_read`, `read_at` (alias for `updated_at`).
 
 **Order by `read_at DESC` for the History screen.**
 
@@ -288,12 +287,13 @@ Joins `chapter_state` → `chapters` → `manga_sources`. Columns: `chapter_id`,
 | Column | Type | Notes |
 |---|---|---|
 | `id` | TEXT PK | |
-| `manga_id` | TEXT NOT NULL | REFERENCES `manga(id)` ON DELETE CASCADE |
 | `chapter_id` | TEXT NOT NULL | REFERENCES `chapters(id)` ON DELETE CASCADE |
 | `page_index` | INTEGER NOT NULL | |
 | `note` | TEXT | nullable |
 | `thumbnail_path` | TEXT | optional local thumb |
 | `created_at` | INTEGER NOT NULL | epoch millis |
+
+Bookmarks for a title are found by joining `chapters` → `manga_sources`.
 
 ### 4.11 `settings` — typed key/value
 
@@ -348,7 +348,7 @@ Joins `chapter_state` → `chapters` → `manga_sources`. Columns: `chapter_id`,
 
 ## 6. What's Done vs Pending
 
-### Done (commits `0.1.0` → `0.4.2`)
+### Done (commits `0.1.0` → `0.4.3`)
 
 - Docs: `docs/DESIGN.md`, `docs/DATABASE.md`, `docs/SOURCES.md`, `AGENTS.md`, `CHANGELOG.md`
 - Flutter Windows project scaffolded, 21 pinned deps
@@ -361,10 +361,10 @@ Joins `chapter_state` → `chapters` → `manga_sources`. Columns: `chapter_id`,
 - HomeScreen and LibraryScreen (empty states only)
 - **Drift database schema (11 tables + reading_history view)**
   - `manga_sources.source_id` uses `ON DELETE RESTRICT` (invariant #2 — removing a source never deletes library data)
-  - Missing FK indexes added: `idx_manga_sources_manga`, `idx_bookmarks_manga`, `idx_bookmarks_chapter`, `idx_chapters_ms`, `idx_chapters_lang`, `idx_chapter_state_upd`, `idx_library_status`, `idx_library_added`, `idx_fetch_cache_expiry`
-  - CHECK constraints on `manga.status`, `library_entries.status`, `manga_sources.status`, `sources.kind`, `sources.config`, `manga.alt_titles`, `manga.genres`, `pages.headers`, `chapter_state.progress_fraction`
+  - FK indexes: `idx_manga_sources_manga`, `idx_bookmarks_chapter`, `idx_chapters_ms`, `idx_chapters_lang`, `idx_chapter_state_upd`, `idx_library_status`, `idx_library_added`, `idx_fetch_cache_expiry`, `idx_manga_title`
+  - CHECK constraints: `manga.status`, `manga.alt_titles`, `manga.genres`, `sources.kind`, `sources.config`, `sources.enabled`, `manga_sources.status`, `library_entries.status`, `library_entries.is_favorite`, `chapter_state.progress_fraction`, `chapter_state.is_read`, `pages.headers`, `pages.page_index`, `bookmarks.page_index`
   - Schema version tracked via Drift's `PRAGMA user_version` (not duplicated in `app_meta`)
-- Tests: 20 passing (database CRUD, CHECK constraints, RESTRICT cascade, upsert preservation) + 17 existing (WCAG contrast locks, shell behaviour) = 37 total
+- Tests: 34 database + 17 shell/theme = 51 total
 
 ### Pending
 
@@ -395,7 +395,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (37 passing)
+# Run tests (51 passing)
 flutter test
 
 # Build Windows debug

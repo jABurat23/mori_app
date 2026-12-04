@@ -15,7 +15,8 @@ class MangaSources extends Table {
   TextColumn get id => text()();
 
   /// REFERENCES manga(id) ON DELETE CASCADE
-  TextColumn get mangaId => text().references(Manga, #id, onDelete: KeyAction.cascade)();
+  TextColumn get mangaId =>
+      text().references(Manga, #id, onDelete: KeyAction.cascade)();
 
   /// REFERENCES sources(id) ON DELETE RESTRICT.
   ///
@@ -23,7 +24,8 @@ class MangaSources extends Table {
   /// disabled (enabled = 0) or marked unavailable, never deleted. RESTRICT
   /// enforces this at the schema level — a source with manga_sources rows
   /// cannot be deleted until those rows are gone.
-  TextColumn get sourceId => text().references(Sources, #id, onDelete: KeyAction.restrict)();
+  TextColumn get sourceId =>
+      text().references(Sources, #id, onDelete: KeyAction.restrict)();
 
   /// Source's key for this series.
   TextColumn get sourceMangaKey => text()();

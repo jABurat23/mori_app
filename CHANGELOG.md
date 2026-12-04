@@ -1,4 +1,35 @@
 ---
+## [0.4.3] - 2026-12-04
+
+### Fixed
+- **bookmarks**: dropped `manga_id` and `idx_bookmarks_manga`. `idx_bookmarks_chapter`
+  is now `(chapter_id, created_at)`. Added `CHECK (page_index >= 0)`.
+- **chapter_state**: dropped `is_completed`. `is_read` is now `BOOLEAN NOT NULL DEFAULT 0`.
+- **Booleans**: `library_entries.is_favorite` and `sources.enabled` are now `BOOLEAN` with
+  `CHECK (col IN (0, 1))`.
+- **manga**: `idx_manga_title` is now a plain NON-unique index on `(title)`. Duplicate
+  detection lives in the DAO merge flow, not the schema.
+- **chapters**: `fetched_at` is required (`NOT NULL`, no default). `idx_chapters_ms` is
+  now `(manga_source_id, number, number_display)`. `idx_chapters_lang` unchanged.
+- **library_entries**: `idx_library_status` is now `(status, last_read_at)`.
+- **source_fetch_cache**: `status_code` is required (`NOT NULL`, no default).
+- **pages**: added `CHECK (page_index >= 0)`.
+- **reading_history view**: exposes `read_at` (alias for `updated_at`), `is_read`
+  replaces `is_completed`. Columns: `chapter_id`, `manga_source_id`, `manga_id`,
+  `last_page_index`, `progress_fraction`, `is_read`, `read_at`.
+- **app_meta.dart**: comment updated — `schema_version` not stored here (Drift tracks via
+  `PRAGMA user_version`).
+
+### Added
+- **Database test suite expanded to 34 tests**: `expectLater` with error text assertions
+  (`FOREIGN KEY constraint failed`, `CHECK constraint failed`, `UNIQUE constraint failed`).
+  New tests for UNIQUE constraints on manga_sources and chapters, manga cascade delete,
+  manga_sources cascade delete, foreign key on chapters, boolean columns reject 2,
+  same title/author accepted, real upsert path, reading_history view columns.
+- **Generated SQL for bookmarks**: `CREATE TABLE bookmarks (... chapter_id ..., CHECK (page_index >= 0), PRIMARY KEY (id))`.
+- **Generated SQL for chapter_state**: `CREATE TABLE chapter_state (... chapter_id ..., is_read BOOLEAN NOT NULL DEFAULT 0, last_page_index INTEGER, progress_fraction REAL NULL, updated_at INTEGER NOT NULL, CHECK (...))`.
+- **Generated SQL for reading_history**: `CREATE VIEW reading_history AS SELECT cs.chapter_id, c.manga_source_id, ms.manga_id, cs.last_page_index, cs.progress_fraction, cs.is_read, cs.updated_at AS read_at FROM chapter_state cs JOIN chapters c ON ... JOIN manga_sources ms ON ...`.
+
 ## [0.4.2] - 2026-12-03
 
 ### Added

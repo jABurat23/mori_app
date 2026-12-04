@@ -16,7 +16,10 @@ go; this file is the user's property. Treat every decision here as permanent.
    and cover are copied into `manga` when the user adds it. If the source dies, the
    library still renders.
 3. **Cascades follow ownership.** Deleting a `manga` cascades its chapters. Deleting a
-   `source` cascades *nothing*.
+   `source` is RESTRICTed — sources are disabled (`enabled = 0`) or marked unavailable,
+    never deleted. Deleting a `manga_sources` row (unlinking a source from a title)
+    cascades that source's chapters, progress and bookmarks. This is user-initiated
+    and the UI must confirm it.
 4. **No destructive migrations, ever.** A migration that drops user data is rejected in
    review. Add, backfill, deprecate, drop later.
 5. **All writes are in transactions.** Progress writes are batched and debounced.
@@ -25,7 +28,7 @@ go; this file is the user's property. Treat every decision here as permanent.
 
 ## 2. Connection settings
 
-Applied on every open, before migrations:
+Applied on every open in `beforeOpen` (after migrations, Drift's normal pattern):
 
 ```sql
 PRAGMA journal_mode = WAL;
@@ -38,9 +41,9 @@ PRAGMA temp_store = MEMORY;
 `foreign_keys = ON` is easy to forget and silently disables every `ON DELETE CASCADE`
 below. Assert it in a startup test.
 
-Two windows on one file corrupts WAL. **Single-instance enforcement is a hard
-requirement** — a named mutex or localhost port lock at bootstrap, before the database
-opens.
+Two windows on one file corrupts WAL due to stale in-memory state and file swaps during
+restore. **Single-instance enforcement is a hard requirement** — a named mutex or
+localhost port lock at bootstrap, before the database opens.
 
 ---
 
@@ -84,12 +87,13 @@ CREATE TABLE sources (
   version       TEXT NOT NULL,
   kind          TEXT NOT NULL,               -- builtin|local|extension
   lang          TEXT NOT NULL DEFAULT 'all',
-  enabled       INTEGER NOT NULL DEFAULT 1,
+  enabled       BOOLEAN NOT NULL DEFAULT 1,  -- 1=true, 0=false
   config        TEXT NOT NULL DEFAULT '{}',  -- json, adapter-owned
   installed_at  INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL,
   CHECK (kind IN ('builtin', 'local', 'extension')),
-  CHECK (json_valid(config))
+  CHECK (json_valid(config)),
+  CHECK (enabled IN (0, 1))
 );
 ```
 
@@ -165,6 +169,9 @@ CREATE TABLE pages (
 Rows are written only after a chapter has been opened. `width`/`height` fill in on
 first load and are what make double-page spread layout possible without a layout jump.
 A source that reorders pages must bump `chapters.fetched_at`, which invalidates these.
+`pages.url` may be short-lived (sources hand out time-limited URLs); treat it as valid
+only while `fetched_at` is recent. On 401/403/expiry the reader asks the repository to
+re-resolve — the reader never imports a source.
 
 ### 3.6 `library_entries` — one per manga, not per source
 
@@ -173,13 +180,13 @@ CREATE TABLE library_entries (
   manga_id         TEXT PRIMARY KEY REFERENCES manga(id) ON DELETE CASCADE,
   status           TEXT NOT NULL DEFAULT 'plan_to_read',
                    -- reading|completed|on_hold|plan_to_read|dropped
-  is_favorite      INTEGER NOT NULL DEFAULT 0,
+  is_favorite      BOOLEAN NOT NULL DEFAULT 0,  -- 1=true, 0=false
   sort_order       INTEGER,                  -- manual ordering; null = auto
   notes            TEXT,
   added_at         INTEGER NOT NULL,
   last_read_at     INTEGER,
-  UNIQUE (manga_id),
-  CHECK (status IN ('reading', 'completed', 'on_hold', 'plan_to_read', 'dropped'))
+  CHECK (status IN ('reading', 'completed', 'on_hold', 'plan_to_read', 'dropped')),
+  CHECK (is_favorite IN (0, 1))
 );
 ```
 
@@ -192,20 +199,20 @@ series on two sources has one library card. This is the schema expression of rul
 ```sql
 CREATE TABLE chapter_state (
   chapter_id         TEXT PRIMARY KEY REFERENCES chapters(id) ON DELETE CASCADE,
-  is_read            INTEGER NOT NULL DEFAULT 0,
-  is_completed       INTEGER NOT NULL DEFAULT 0,
+  is_read            BOOLEAN NOT NULL DEFAULT 0,  -- 1=true, 0=false
   last_page_index    INTEGER,
   progress_fraction  REAL,                   -- 0.0–1.0 within the chapter
   updated_at         INTEGER NOT NULL,
-  CHECK (progress_fraction IS NULL OR (progress_fraction >= 0.0 AND progress_fraction <= 1.0))
+  CHECK (progress_fraction IS NULL OR (progress_fraction >= 0.0 AND progress_fraction <= 1.0)),
+  CHECK (is_read IN (0, 1))
 );
 ```
 
 - One row per chapter, created on first open. Absence = unread.
 - `progress_fraction` is **relative**, never a pixel offset. Vertical readers restore
   `(page_index, fraction)`, which survives window resizes.
-- `is_read` is stored, not derived, so a user can mark a chapter read without opening
-  it. It is recomputed only when explicit.
+- `is_read` is set when the reader reaches the last page or the user marks the chapter
+  read. "In progress" = row exists, `is_read = 0`, `progress > 0`. No row = unread.
 - Writes are debounced (~500ms) and flushed on chapter close and on window close.
 
 ### 3.8 History is a view, not a table
@@ -217,7 +224,7 @@ SELECT  cs.chapter_id,
         ms.manga_id,
         cs.last_page_index,
         cs.progress_fraction,
-        cs.is_completed,
+        cs.is_read,
         cs.updated_at AS read_at
 FROM chapter_state cs
 JOIN chapters c       ON c.id = cs.chapter_id
@@ -234,14 +241,16 @@ true multi-entry timeline is ever wanted, add an append-only `history_events` ta
 ```sql
 CREATE TABLE bookmarks (
   id               TEXT PRIMARY KEY,
-  manga_id         TEXT NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
   chapter_id       TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
-  page_index       INTEGER NOT NULL,
+  page_index       INTEGER NOT NULL CHECK (page_index >= 0),
   note             TEXT,
   thumbnail_path   TEXT,                     -- optional local thumb
   created_at       INTEGER NOT NULL
 );
 ```
+
+Bookmarks for a title are found by joining `chapters` → `manga_sources`. The `manga_id`
+is intentionally not stored to avoid denormalization inconsistency.
 
 ### 3.10 `settings` — typed key/value
 
@@ -262,7 +271,7 @@ the window opens off-screen.
 
 ```sql
 CREATE TABLE source_fetch_cache (
-  cache_key      TEXT PRIMARY KEY,           -- sha256(source_id + method + url + body)
+  cache_key      TEXT PRIMARY KEY,           -- sha256(source_id + delimiter + method + delimiter + url + delimiter + body)
   source_id      TEXT NOT NULL,
   url            TEXT NOT NULL,
   status_code    INTEGER NOT NULL,
@@ -312,15 +321,15 @@ so this fails loudly in CI instead of silently degrading search in release.
 ## 5. Indexes
 
 ```sql
-CREATE INDEX idx_library_status      ON library_entries(status, last_read_at DESC);
-CREATE INDEX idx_library_added       ON library_entries(added_at DESC);
+CREATE INDEX idx_library_status      ON library_entries(status, last_read_at);
+CREATE INDEX idx_library_added       ON library_entries(added_at);
 CREATE INDEX idx_manga_sources_manga ON manga_sources(manga_id);
-CREATE INDEX idx_chapters_ms         ON chapters(manga_source_id, number DESC, number_display);
+CREATE INDEX idx_chapters_ms         ON chapters(manga_source_id, number, number_display);
 CREATE INDEX idx_chapters_lang       ON chapters(manga_source_id, lang);
-CREATE INDEX idx_chapter_state_upd   ON chapter_state(updated_at DESC);
-CREATE INDEX idx_bookmarks_manga     ON bookmarks(manga_id, created_at DESC);
+CREATE INDEX idx_chapter_state_upd   ON chapter_state(updated_at);
+CREATE INDEX idx_bookmarks_chapter   ON bookmarks(chapter_id, created_at);
 CREATE INDEX idx_fetch_cache_expiry  ON source_fetch_cache(expires_at);
-CREATE UNIQUE INDEX idx_manga_title  ON manga(title, COALESCE(author, ''));
+CREATE INDEX idx_manga_title         ON manga(title);
 ```
 
 `idx_manga_title` prevents the common duplicate-add: same title, same author, different
@@ -350,6 +359,7 @@ schema changes and gives the user no recovery path.
 mori-backup-2026-12-02.moribackup
 ├── manifest.json
 ├── data/
+│   ├── sources.json
 │   ├── manga.json
 │   ├── manga_sources.json
 │   ├── chapters.json
@@ -379,6 +389,9 @@ Restore rules:
 - Different major → refuse with a clear message. Never best-effort import.
 - Always back up the *current* database before restoring over it.
 - Never store backup contents in the DB; the DB is what gets backed up.
+- Restore order: sources, manga, manga_sources, chapters, library_entries,
+  chapter_state, bookmarks, settings. Sources are restored as placeholders marked
+  unavailable (`enabled = 0`) until the user reconfigures them.
 
 ---
 
@@ -390,6 +403,7 @@ Restore rules:
 | HTTP response bodies > 64KB | filesystem | same |
 | Window position | `settings` | trivial, but must be monitor-validated |
 | Source cookies/tokens | `flutter_secure_storage` | encrypted at rest |
+| Source config or page headers | — | No tokens or cookies stored here until secure storage ships |
 | Reading log / analytics | nowhere | local-first, no telemetry |
 
 ---
@@ -401,3 +415,17 @@ Restore rules:
 - [ ] Cover thumbnail sizes to generate (grid 240px, details 480px, list 64px)
 - [ ] Cache size cap UX (target default 2GB, user-adjustable)
 - [ ] Whether `pages` rows should be pruned on chapter close (probably not — dims are the point)
+
+---
+
+## 10. Future design notes
+
+### Cross-source progress
+
+Progress is per-source today: a chapter read on MangaDex shows as unread when the same
+series is followed on Local Files. A future option is to derive a manga-level "furthest
+read chapter number" in the DAO as the max `number` over all `chapter_state` rows with
+`is_read = 1` across all linked `manga_sources` rows for the same `manga`. This would
+let the UI suggest "continue from ch. 50?" without silently marking chapters read —
+numbering schemes differ between sources, so chapter numbers are not directly comparable.
+Do not copy `chapter_state` rows across sources; each source's progress is independent.

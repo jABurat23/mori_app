@@ -3,8 +3,11 @@ import 'package:drift/drift.dart';
 /// Cache for source fetch responses (`docs/DATABASE.md` §3.11).
 ///
 /// Index on expires_at supports cache cleanup queries.
-@TableIndex(name: 'idx_fetch_cache_expiry', columns: {#expiresAt})
+///
+/// CONSTRAINTS:
+///   status_code is required — every cached response has an HTTP status.
 @DataClassName('FetchCacheData')
+@TableIndex(name: 'idx_fetch_cache_expiry', columns: {#expiresAt})
 class SourceFetchCache extends Table {
   TextColumn get cacheKey => text()();
 
@@ -12,7 +15,8 @@ class SourceFetchCache extends Table {
 
   TextColumn get url => text()();
 
-  IntColumn get statusCode => integer().withDefault(const Constant(0))();
+  /// Required — every cached response has an HTTP status code.
+  IntColumn get statusCode => integer()();
 
   TextColumn get etag => text().nullable()();
 
