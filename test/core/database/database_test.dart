@@ -1161,8 +1161,71 @@ void main() {
     });
   });
 
+  group('Indexes', () {
+    test(
+      'exactly the documented idx_* indexes exist with the right columns',
+      () async {
+        final expected = <String, List<String>>{
+          'idx_bookmarks_chapter': ['chapter_id', 'created_at'],
+          'idx_chapter_state_upd': ['updated_at'],
+          'idx_chapters_ms': ['manga_source_id', 'number', 'number_display'],
+          'idx_chapters_lang': ['manga_source_id', 'lang'],
+          'idx_library_status': ['status', 'last_read_at'],
+          'idx_library_added': ['added_at'],
+          'idx_manga_title': ['title'],
+          'idx_manga_sources_manga': ['manga_id'],
+          'idx_fetch_cache_expiry': ['expires_at'],
+        };
+
+        final rows = await db
+            .customSelect(
+              'SELECT name FROM sqlite_master '
+              "WHERE type = 'index' AND name LIKE 'idx_%' ORDER BY name",
+            )
+            .get();
+        final actualNames = rows.map((r) => r.read<String>('name')).toList();
+
+        expect(actualNames.toSet(), expected.keys.toSet());
+        expect(actualNames, orderedEquals(expected.keys.toList()..sort()));
+
+        for (final entry in expected.entries) {
+          final info = await db
+              .customSelect("PRAGMA index_info('${entry.key}')")
+              .get();
+          final columns = info.map((r) => r.read<String>('name')).toList();
+          expect(
+            columns,
+            orderedEquals(entry.value),
+            reason: '${entry.key} columns',
+          );
+        }
+      },
+    );
+  });
+
   group('reading_history view', () {
-    test('returns 7 columns with read_at = updated_at', () async {
+    test(
+      'exactly 7 columns in order, with read_at and no updated_at',
+      () async {
+        final info = await db
+            .customSelect("PRAGMA table_info('reading_history')")
+            .get();
+        final names = info.map((r) => r.read<String>('name')).toList();
+
+        expect(names, [
+          'chapter_id',
+          'manga_source_id',
+          'manga_id',
+          'last_page_index',
+          'progress_fraction',
+          'is_read',
+          'read_at',
+        ]);
+        expect(names, isNot(contains('updated_at')));
+      },
+    );
+
+    test('readAt equals chapter_state.updated_at', () async {
       await _insertSource(db);
       await _insertManga(db);
       await _insertMangaSource(db);
@@ -1179,7 +1242,10 @@ void main() {
       expect(row.lastPageIndex, 5);
       expect(row.progressFraction, 0.25);
       expect(row.isRead, false);
-      expect(row.updatedAt, 3000); // read_at = updated_at column
+
+      final state = await db.select(db.chapterState).getSingle();
+      expect(row.readAt, state.updatedAt);
+      expect(row.readAt, 3000);
     });
 
     test('reading_history is empty when no chapters read', () async {

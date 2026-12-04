@@ -45,6 +45,5 @@ class LibraryEntries extends Table {
   @override
   List<String> get customConstraints => [
     "CHECK (status IN ('reading', 'completed', 'on_hold', 'plan_to_read', 'dropped'))",
-    'CHECK (is_favorite IN (0, 1))',
   ];
 }

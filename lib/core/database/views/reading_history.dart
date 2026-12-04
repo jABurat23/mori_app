@@ -17,6 +17,11 @@ abstract class ReadingHistory extends View {
 
   MangaSources get mangaSources;
 
+  /// `read_at` is the view's real column name for `chapter_state.updated_at`.
+  /// Declaring it as a named expression keeps the generated data class field
+  /// in sync with the SQL column, instead of leaking `updated_at` through.
+  Expression<int> get readAt => chapterState.updatedAt;
+
   @override
   Query<HasResultSet, dynamic> as() =>
       select([
@@ -26,7 +31,7 @@ abstract class ReadingHistory extends View {
         chapterState.lastPageIndex,
         chapterState.progressFraction,
         chapterState.isRead,
-        chapterState.updatedAt,
+        readAt,
       ]).from(chapterState).join([
         innerJoin(chapters, chapters.id.equalsExp(chapterState.chapterId)),
         innerJoin(

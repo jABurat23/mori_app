@@ -41,9 +41,10 @@ PRAGMA temp_store = MEMORY;
 `foreign_keys = ON` is easy to forget and silently disables every `ON DELETE CASCADE`
 below. Assert it in a startup test.
 
-Two windows on one file corrupts WAL due to stale in-memory state and file swaps during
-restore. **Single-instance enforcement is a hard requirement** — a named mutex or
-localhost port lock at bootstrap, before the database opens.
+Two windows on one file risk stale in-memory state and conflicting file swaps during
+restore (SQLite WAL itself tolerates multiple processes on local disk). **Single-instance
+enforcement stays a hard requirement** — a named mutex or localhost port lock at
+bootstrap, before the database opens.
 
 ---
 
@@ -236,6 +237,10 @@ A parallel `reading_history` table would need to be written in lockstep with
 true multi-entry timeline is ever wanted, add an append-only `history_events` table then
 — not now.
 
+Drift generates the view with an explicit column list and aliases the source column, so
+the real `sqlite_master` SQL ends with `"t0"."updated_at" AS "read_at"` and
+`PRAGMA table_info('reading_history')` reports `read_at`, never `updated_at`.
+
 ### 3.9 `bookmarks`
 
 ```sql
@@ -332,8 +337,8 @@ CREATE INDEX idx_fetch_cache_expiry  ON source_fetch_cache(expires_at);
 CREATE INDEX idx_manga_title         ON manga(title);
 ```
 
-`idx_manga_title` prevents the common duplicate-add: same title, same author, different
-source. It is advisory — the UI still asks before merging.
+`idx_manga_title` is a plain lookup index; duplicate detection is done by the DAO merge
+flow.
 
 ---
 

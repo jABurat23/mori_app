@@ -37,6 +37,5 @@ class Sources extends Table {
   List<String> get customConstraints => [
     'CHECK (kind IN (\'builtin\', \'local\', \'extension\'))',
     'CHECK (json_valid(config))',
-    'CHECK (enabled IN (0, 1))',
   ];
 }

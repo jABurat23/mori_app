@@ -25,6 +25,11 @@ part 'app_database.g.dart';
 ///
 /// PRAGMAs are enforced in `beforeOpen` — `foreign_keys = ON` is easy to forget
 /// and silently disables every `ON DELETE CASCADE` (`docs/DATABASE.md` §2).
+///
+/// Schema version is tracked by Drift via `PRAGMA user_version` — `app_meta`
+/// is reserved for `install_id`, `first_run_at`, `last_backup_at`,
+/// `last_update_check_at` (`docs/DATABASE.md` §3.12). Do not duplicate
+/// `schema_version` here; two sources of truth will drift apart.
 @DriftDatabase(
   tables: [
     Manga,
@@ -74,9 +79,4 @@ class AppDatabase extends _$AppDatabase {
       // 3. Verify data survives
     },
   );
-
-  /// Schema version is tracked by Drift via `PRAGMA user_version` — `app_meta`
-  /// is reserved for `install_id`, `first_run_at`, `last_backup_at`,
-  /// `last_update_check_at` (`docs/DATABASE.md` §3.12). Do not duplicate
-  /// `schema_version` here; two sources of truth will drift apart.
 }

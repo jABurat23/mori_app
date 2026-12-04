@@ -1,4 +1,23 @@
 ---
+## [0.4.4] - 2026-12-04
+
+### Fixed
+- **reading_history** now really exposes `read_at`; the 0.4.3 entry claimed this but the
+  view still produced `updated_at`.
+- Removed duplicate `CHECK` constraints on `library_entries.is_favorite` and
+  `sources.enabled` — the `boolean()` column already emits them.
+
+### Added
+- **Index test**: asserts the exact set of nine `idx_*` indexes and their column order
+  via `PRAGMA index_info`, matching `docs/DATABASE.md` §5.
+- **View-column test**: `PRAGMA table_info('reading_history')` must report exactly seven
+  columns ending in `read_at`, with no `updated_at`.
+
+### Changed
+- Moved the `app_meta` / `schema_version` note into the `AppDatabase` class doc comment.
+- Docs: `idx_manga_title` is a plain lookup index; the two-window WAL note now states the
+  real risks (stale state and conflicting restore swaps), not disk corruption.
+
 ## [0.4.3] - 2026-12-04
 
 ### Fixed

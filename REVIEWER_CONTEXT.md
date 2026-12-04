@@ -278,7 +278,9 @@ Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disable
 
 ### 4.9 `reading_history` — view, not a table
 
-Joins `chapter_state` → `chapters` → `manga_sources`. Columns: `chapter_id`, `manga_source_id`, `manga_id`, `last_page_index`, `progress_fraction`, `is_read`, `read_at` (alias for `updated_at`).
+Joins `chapter_state` → `chapters` → `manga_sources`. The view exposes exactly these columns, in order: `chapter_id`, `manga_source_id`, `manga_id`, `last_page_index`, `progress_fraction`, `is_read`, `read_at`.
+
+`read_at` is declared as a named expression in the `View` class (`Expression<int> get readAt => chapterState.updatedAt;`), so the generated data class field is `readAt` and `PRAGMA table_info('reading_history')` reports `read_at` — there is no `updated_at` column.
 
 **Order by `read_at DESC` for the History screen.**
 
@@ -364,7 +366,8 @@ Bookmarks for a title are found by joining `chapters` → `manga_sources`.
   - FK indexes: `idx_manga_sources_manga`, `idx_bookmarks_chapter`, `idx_chapters_ms`, `idx_chapters_lang`, `idx_chapter_state_upd`, `idx_library_status`, `idx_library_added`, `idx_fetch_cache_expiry`, `idx_manga_title`
   - CHECK constraints: `manga.status`, `manga.alt_titles`, `manga.genres`, `sources.kind`, `sources.config`, `sources.enabled`, `manga_sources.status`, `library_entries.status`, `library_entries.is_favorite`, `chapter_state.progress_fraction`, `chapter_state.is_read`, `pages.headers`, `pages.page_index`, `bookmarks.page_index`
   - Schema version tracked via Drift's `PRAGMA user_version` (not duplicated in `app_meta`)
-- Tests: 34 database + 17 shell/theme = 51 total
+  - **Index-existence test** asserts the exact set of nine `idx_*` indexes and, via `PRAGMA index_info`, their column order matches `docs/DATABASE.md` §5
+- Tests: 36 database + 17 shell/theme = 53 total
 
 ### Pending
 
