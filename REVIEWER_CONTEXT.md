@@ -98,6 +98,7 @@ lib/
 │   │   │   ├── settings.dart
 │   │   │   ├── source_fetch_cache.dart
 │   │   │   └── sources.dart
+│   │   ├── fts.dart                   // manga_fts DDL + sync triggers (customStatement)
 │   │   └── views/
 │   │       └── reading_history.dart   // reading_history (view, not table)
 │   ├── logging/
@@ -334,6 +335,36 @@ Bookmarks for a title are found by joining `chapters` → `manga_sources`.
 
 **Note:** Schema version is tracked by Drift via `PRAGMA user_version` — not stored in `app_meta`.
 
+### 4.14 `manga_fts` — FTS5 search index (not a Drift table)
+
+`manga_fts` is an ordinary FTS5 virtual table created via `customStatement` in
+`lib/core/database/fts.dart`, because Drift's table API cannot express virtual tables.
+
+| Column | Indexed | Source |
+|---|---|---|
+| `manga_id` | `UNINDEXED` | `manga.id` |
+| `title` | yes | `manga.title` |
+| `alt_titles` | yes | `group_concat(value, ' ')` over `json_each(manga.alt_titles)` |
+| `author` | yes | `manga.author` |
+| `description` | yes | `manga.description` |
+
+Tokenizer: `unicode61 remove_diacritics 2` (so "pokemon" matches "Pokémon").
+
+**Triggers (all `IF NOT EXISTS`, created in `onCreate` after `Migrator.createAll()`):**
+
+- `manga_fts_ai` — `AFTER INSERT ON manga`: insert the new search row.
+- `manga_fts_au` — `AFTER UPDATE OF title, alt_titles, author, description ON manga`:
+  delete by `manga_id`, then insert the new row. Narrow column list, so cover /
+  `updated_at` writes do not reindex.
+- `manga_fts_ad` — `AFTER DELETE ON manga`: delete by `manga_id`.
+
+Deliberately **not** external-content: `manga` has a `TEXT` primary key, and the
+`content='manga'` / `content_rowid='rowid'` design can desync after `VACUUM`.
+
+Test coverage lives in `test/core/database/fts_test.dart`: FTS5 availability, insert
+(title / alt title / author), diacritic folding, update (old term gone, new term
+found), non-searchable updates leave results unchanged, delete, and `VACUUM` stability.
+
 ---
 
 ## 5. Key Architectural Invariants (`docs/AGENTS.md` §2)
@@ -361,18 +392,19 @@ Bookmarks for a title are found by joining `chapters` → `manga_sources`.
 - Mica / solid fallback via `WindowsCapabilities`
 - MoriButton, MoriFocusRing, MoriPage, MoriEmptyState
 - HomeScreen and LibraryScreen (empty states only)
-- **Drift database schema (11 tables + reading_history view)**
+- **Drift database schema (11 tables + reading_history view + manga_fts FTS5 index)**
+  - `manga_fts` is an ordinary FTS5 table (not external-content) kept in sync by three
+    triggers; DDL in `lib/core/database/fts.dart`
   - `manga_sources.source_id` uses `ON DELETE RESTRICT` (invariant #2 — removing a source never deletes library data)
   - FK indexes: `idx_manga_sources_manga`, `idx_bookmarks_chapter`, `idx_chapters_ms`, `idx_chapters_lang`, `idx_chapter_state_upd`, `idx_library_status`, `idx_library_added`, `idx_fetch_cache_expiry`, `idx_manga_title`
   - CHECK constraints: `manga.status`, `manga.alt_titles`, `manga.genres`, `sources.kind`, `sources.config`, `sources.enabled`, `manga_sources.status`, `library_entries.status`, `library_entries.is_favorite`, `chapter_state.progress_fraction`, `chapter_state.is_read`, `pages.headers`, `pages.page_index`, `bookmarks.page_index`
   - Schema version tracked via Drift's `PRAGMA user_version` (not duplicated in `app_meta`)
   - **Index-existence test** asserts the exact set of nine `idx_*` indexes and, via `PRAGMA index_info`, their column order matches `docs/DATABASE.md` §5
-- Tests: 36 database + 17 shell/theme = 53 total
+- Tests: 45 database + 17 shell/theme = 62 total (includes 9 `manga_fts` tests)
 
 ### Pending
 
-- FTS5 `manga_fts` virtual table + sync triggers (`docs/DATABASE.md` §4)
-- Drift repository/DAO layer (manga/chapter CRUD, progress writes)
+- Drift repository/DAO layer (manga/chapter CRUD, progress writes, sanitised FTS queries)
 - Library grid loaded state (currently only empty state)
 - Source adapters: Local Files CBZ/ZIP + MangaDex
 - Reader (vertical + paged, no sidebar/chrome)
@@ -398,7 +430,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (51 passing)
+# Run tests (62 passing)
 flutter test
 
 # Build Windows debug

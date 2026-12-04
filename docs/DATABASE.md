@@ -307,21 +307,75 @@ Keys: `install_id`, `first_run_at`, `last_backup_at`,
 ## 4. Full-text search
 
 ```sql
-CREATE VIRTUAL TABLE manga_fts USING fts5(
-  title, alt_titles, author, description,
-  content='manga', content_rowid='rowid',
-  tokenize='unicode61 remove_diacritics 2'
+CREATE VIRTUAL TABLE IF NOT EXISTS manga_fts USING fts5(
+  manga_id UNINDEXED, title, alt_titles, author, description,
+  tokenize = 'unicode61 remove_diacritics 2'
 );
+
+CREATE TRIGGER IF NOT EXISTS manga_fts_ai AFTER INSERT ON manga BEGIN
+  INSERT INTO manga_fts (manga_id, title, alt_titles, author, description)
+  VALUES (
+    new.id,
+    new.title,
+    (SELECT group_concat(value, ' ') FROM json_each(new.alt_titles)),
+    new.author,
+    new.description
+  );
+END;
+
+CREATE TRIGGER IF NOT EXISTS manga_fts_au
+AFTER UPDATE OF title, alt_titles, author, description ON manga BEGIN
+  DELETE FROM manga_fts WHERE manga_id = old.id;
+  INSERT INTO manga_fts (manga_id, title, alt_titles, author, description)
+  VALUES (
+    new.id,
+    new.title,
+    (SELECT group_concat(value, ' ') FROM json_each(new.alt_titles)),
+    new.author,
+    new.description
+  );
+END;
+
+CREATE TRIGGER IF NOT EXISTS manga_fts_ad AFTER DELETE ON manga BEGIN
+  DELETE FROM manga_fts WHERE manga_id = old.id;
+END;
 ```
 
-Kept in sync with triggers on `manga` (insert/update/delete). `unicode61` with
-diacritic folding matters — manga titles are full of romaji/accents.
+`manga_fts` is an ordinary FTS5 table keyed by the UNINDEXED `manga_id`, deliberately
+not an external-content table. The earlier `content='manga'` design can silently desync
+after `VACUUM` because `manga` has a `TEXT` primary key, so the external-content rowid
+mapping is not stable. The triggers own a real copy of the searchable text:
 
-FTS5 requires a SQLite build with FTS5 enabled. `sqlite3_flutter_libs` provides it; the
-Dart-hosted `sqlite3` on some CI images does not. Assert `ENABLE_FTS5` in a startup test
-so this fails loudly in CI instead of silently degrading search in release.
+- `AFTER INSERT` adds the row.
+- `AFTER UPDATE OF title, alt_titles, author, description` deletes the old row and
+  inserts the new one. The column list is narrow on purpose: cover, status, year and
+  `updated_at` writes do not reindex.
+- `AFTER DELETE` removes the row.
 
----
+`alt_titles` is flattened to a space-joined string with
+`(SELECT group_concat(value, ' ') FROM json_each(new.alt_titles))`.
+
+The DDL lives in `lib/core/database/fts.dart` and `onCreate` runs it immediately after
+`Migrator.createAll()`. Every statement is `IF NOT EXISTS`; a future migration must
+re-run the same batch idempotently after any rebuild of `manga`.
+
+**MATCH input must be sanitised or quoted by the DAO.** FTS5 parses raw user input as
+query syntax (`AND`, `OR`, `NEAR`, `*`, quotes) and raises a syntax error on malformed
+input, aborting the statement. Quote each term, or build a safe query from escaped
+terms, before `MATCH`; never interpolate the raw search box text.
+
+FTS5 comes from the SQLite build that `drift_flutter` pulls in via `sqlite3` 3.x native
+assets (the old `sqlite3_flutter_libs` package is end-of-life). Assert FTS5 and the
+`manga_fts` table in a startup test so a build without it fails loudly instead of
+silently losing search.
+
+Known trade-offs:
+
+- **(a) Deletes scan the FTS table.** `manga_id` is `UNINDEXED`, so the delete triggers
+  filter by table scan. This is fine at expected library sizes (thousands of titles).
+- **(b) `unicode61` does not segment CJK.** Chinese/Japanese/Korean titles match poorly
+  by substring. `manga_fts` is derived data, so the tokenizer can be changed later (for
+  example to `trigram`) by dropping and rebuilding the table — no user data is lost.
 
 ## 5. Indexes
 

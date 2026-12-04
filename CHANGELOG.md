@@ -1,4 +1,22 @@
 ---
+## [0.4.5] - 2026-12-04
+
+### Added
+- **Full-text search**: `manga_fts` FTS5 index over `manga` title, alternative titles,
+  author and description, with diacritic folding ("pokemon" finds "Pokémon").
+- **Sync triggers**: `manga_fts_ai`, `manga_fts_au`, `manga_fts_ad` keep the index in
+  step with inserts, metadata updates and deletes; cover/`updated_at` writes do not
+  reindex.
+- **FTS tests** (9): availability, title/alt-title/author lookup, diacritics, update,
+  non-searchable updates, delete and `VACUUM` stability.
+
+### Changed
+- **Search design**: replaced the external-content `content='manga'` table with an
+  ordinary FTS5 table keyed by `UNINDEXED manga_id`, which cannot silently desync after
+  `VACUUM`.
+- `docs/DATABASE.md` §4 documents the new DDL, the DAO's obligation to sanitise or quote
+  `MATCH` input, and the CJK/deletion trade-offs.
+
 ## [0.4.4] - 2026-12-04
 
 ### Fixed

@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import 'fts.dart';
 import 'tables/app_meta.dart';
 import 'tables/bookmarks.dart';
 import 'tables/chapter_state.dart';
@@ -18,7 +19,8 @@ part 'app_database.g.dart';
 
 /// The full MORI SQLite database.
 ///
-/// All tables + the `reading_history` view are defined per `docs/DATABASE.md`.
+/// All tables, the `reading_history` view and the `manga_fts` index are defined per
+/// `docs/DATABASE.md`.
 /// Migration strategy starts at version 1. Every migration gets its own test
 /// (built against the previous schema, then migrated, then data survival is
 /// asserted).
@@ -64,6 +66,12 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (Migrator m) async {
       await m.createAll();
+      // FTS5 virtual tables and triggers cannot be expressed in Drift's table API,
+      // so they run here. Every statement is IF NOT EXISTS: a future migration must
+      // re-run this same batch idempotently after any rebuild of `manga`.
+      for (final statement in mangaFtsStatements) {
+        await customStatement(statement);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA journal_mode = WAL;');
