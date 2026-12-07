@@ -1,4 +1,24 @@
 ---
+## [0.4.6] - 2026-12-07
+
+### Added
+- **Safe database opening**: `AppDatabase.open()` resolves
+  `<ApplicationSupportDirectory>/mori.sqlite` explicitly and runs a pre-migration
+  backup before Drift opens the file.
+- **Pre-migration backup**: older databases are copied with `VACUUM INTO` to
+  `backups/pre-migration-v<from>.db`, including rows still in the WAL. The copy is kept
+  only if opening fails.
+- **Downgrade guard**: a database written by a newer build throws
+  `DatabaseTooNewException` instead of being opened.
+- **`sqlite3` is now a direct dependency**, pinned to `3.9.2` (the version already
+  resolved). It is needed for `VACUUM INTO` and the raw connection handle.
+
+### Changed
+- Connection PRAGMAs (`journal_mode`, `synchronous`, `busy_timeout`, `temp_store`) run
+  in `DriftNativeOptions.setup`; `foreign_keys` stays in Drift's `beforeOpen`.
+- `docs/DATABASE.md` §2/§6 document the database location, where each PRAGMA applies,
+  and the backup/downgrade rules.
+
 ## [0.4.5] - 2026-12-04
 
 ### Added

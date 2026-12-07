@@ -58,6 +58,7 @@ MORI is a standalone Windows desktop manga/manhwa reader. Local-first, no accoun
 | State | Riverpod 3 (`Notifier`/`AsyncNotifier`) | 3.5.0 |
 | Navigation | GoRouter (`StatefulShellRoute.indexedStack`) | 18.1.5 |
 | Database | SQLite + Drift | drift 2.35.4, drift_flutter 0.3.1 |
+| SQLite driver | `sqlite3` — **direct, exact pin** | 3.9.2 (was transitive; direct so `pre_migration_backup.dart` can run `VACUUM INTO` and `connection.dart` can type the raw handle) |
 | HTTP | Dio | 5.11.1 |
 | Models | Freezed 3 + json_serializable | freezed 4.0.3 |
 | Paths / files | `path_provider`, `file_selector`, `archive` | 2.1.6 / 1.1.0 / 4.7.1 |
@@ -85,7 +86,9 @@ lib/
 │       └── theme_mode.dart            // ThemeModeController (Riverpod Notifier)
 ├── core/
 │   ├── database/                      // ← DATABASE SCHEMA LIVES HERE
-│   │   ├── app_database.dart          // Drift @DriftDatabase class, MigrationStrategy
+│   │   ├── app_database.dart          // Drift @DriftDatabase class, MigrationStrategy, open()
+│   │   ├── connection.dart            // DB path + connection PRAGMAs (DriftNativeOptions.setup)
+│   │   ├── pre_migration_backup.dart  // VACUUM INTO backup before open; downgrade guard
 │   │   ├── tables/                    // 11 table definitions
 │   │   │   ├── app_meta.dart
 │   │   │   ├── bookmarks.dart
@@ -132,17 +135,35 @@ lib/
 
 All tables live under `lib/core/database/tables/`. The database class is `lib/core/database/app_database.dart`.
 
-### 4.1 Connection settings (enforced in `beforeOpen`, per `docs/DATABASE.md` §2)
+### 4.1 Connection settings (`docs/DATABASE.md` §2)
+
+**Database file:** `<ApplicationSupportDirectory>/mori.sqlite`, resolved explicitly by
+`resolveDatabaseFile()` and passed as `DriftNativeOptions.databasePath` — not
+drift_flutter's default Documents folder.
+
+Connection-level PRAGMAs run in `DriftNativeOptions.setup`
+(`applyConnectionPragmas` in `connection.dart`), before migrations:
 
 ```sql
 PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
 PRAGMA synchronous = NORMAL;
 PRAGMA busy_timeout = 5000;
 PRAGMA temp_store = MEMORY;
 ```
 
-**Critical:** `foreign_keys = ON` is easy to forget and silently disables every `ON DELETE CASCADE`. A startup test should assert it.
+`foreign_keys` runs in Drift's `beforeOpen` (after migrations), Drift's documented
+pattern:
+
+```sql
+PRAGMA foreign_keys = ON;
+```
+
+**Critical:** `foreign_keys = ON` is easy to forget and silently disables every `ON DELETE CASCADE`. A startup test asserts it.
+
+**Safe open:** `AppDatabase.open()` runs `backupIfUpgrading` first. An older file is
+copied with `VACUUM INTO` to `<appSupport>/backups/pre-migration-v<from>.db`; a newer
+file throws `DatabaseTooNewException` and is never opened. A connection test asserts the
+file-backed PRAGMA values.
 
 ### 4.2 `manga` — the user's canonical title
 
@@ -400,7 +421,8 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
   - CHECK constraints: `manga.status`, `manga.alt_titles`, `manga.genres`, `sources.kind`, `sources.config`, `sources.enabled`, `manga_sources.status`, `library_entries.status`, `library_entries.is_favorite`, `chapter_state.progress_fraction`, `chapter_state.is_read`, `pages.headers`, `pages.page_index`, `bookmarks.page_index`
   - Schema version tracked via Drift's `PRAGMA user_version` (not duplicated in `app_meta`)
   - **Index-existence test** asserts the exact set of nine `idx_*` indexes and, via `PRAGMA index_info`, their column order matches `docs/DATABASE.md` §5
-- Tests: 45 database + 17 shell/theme = 62 total (includes 9 `manga_fts` tests)
+- **Safe open** (`AppDatabase.open()`): explicit `<ApplicationSupportDirectory>/mori.sqlite`, connection PRAGMAs in `DriftNativeOptions.setup`, pre-open `VACUUM INTO` backup, and downgrade refusal (`DatabaseTooNewException`)
+- Tests: 53 database + 17 shell/theme = 70 total (includes 9 `manga_fts`, 7 backup, 1 connection test)
 
 ### Pending
 
@@ -430,7 +452,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (62 passing)
+# Run tests (70 passing)
 flutter test
 
 # Build Windows debug
@@ -441,6 +463,7 @@ flutter run -d windows
 ```
 
 **Environment gotchas:**
+- `sqlite3` is now a **direct** dependency, pinned exactly to `3.9.2` (the version already resolved transitively). It is needed for `VACUUM INTO` in `pre_migration_backup.dart` and for the raw `Database` type in `connection.dart`. Do not let the version drift.
 - `sqlite3_flutter_libs` is EOL (`0.6.0+eol`). SQLite ships via `sqlite3` 3.x native assets from `drift_flutter`. Do not re-add it.
 - `riverpod_lint`/`custom_lint` are unusable against Riverpod 3.5.0 (`analyzer_plugin` conflict). Dropped.
 - `window_manager` 0.7 is a rewrite on `nativeapi`: use `WindowManager.instance.getCurrent()`, not `windowManager` singleton or `WindowOptions`.

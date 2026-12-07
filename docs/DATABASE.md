@@ -28,14 +28,26 @@ go; this file is the user's property. Treat every decision here as permanent.
 
 ## 2. Connection settings
 
-Applied on every open in `beforeOpen` (after migrations, Drift's normal pattern):
+**Database location:** `<ApplicationSupportDirectory>/mori.sqlite`, resolved explicitly
+by `resolveDatabaseFile()` and passed to drift as `DriftNativeOptions.databasePath`.
+MORI does not use drift_flutter's default Documents folder.
+
+Connection-level PRAGMAs run in the `DriftNativeOptions.setup` callback
+(`applyConnectionPragmas` in `lib/core/database/connection.dart`), before Drift opens
+the database and before migrations:
 
 ```sql
 PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;      -- Drift does not enable this by default
 PRAGMA synchronous = NORMAL;   -- WAL + NORMAL is the correct pairing
 PRAGMA busy_timeout = 5000;
 PRAGMA temp_store = MEMORY;
+```
+
+`foreign_keys` is applied in Drift's `beforeOpen` (after migrations), which is Drift's
+documented pattern:
+
+```sql
+PRAGMA foreign_keys = ON;      -- Drift does not enable this by default
 ```
 
 `foreign_keys = ON` is easy to forget and silently disables every `ON DELETE CASCADE`
@@ -402,8 +414,21 @@ flow.
 - Every migration gets a test: build v(N-1), migrate, assert data survived.
 - Export schema snapshots (`build_runner` → `drift_schemas/`) and commit them. Verifying
   migrations against a real old schema is the only way to catch a broken `ALTER`.
-- Before any migration: copy the database file to `backups/pre-migration.db`. Delete
-  after a successful launch, keep on failure.
+- **Pre-migration backup, taken before the database opens.** `AppDatabase.open()` reads
+  `PRAGMA user_version` first. If it is older than the build's target, it writes
+  `<ApplicationSupportDirectory>/backups/pre-migration-v<from>.db` with `VACUUM INTO`.
+  - A plain file copy is unsafe in WAL mode: committed pages can still live only in
+    `mori.sqlite-wal`, so copying the main file alone can capture a stale or torn state.
+    `VACUUM INTO` reads through the WAL and writes one consistent, compacted database.
+  - An existing target (and its `-wal`/`-shm`) is deleted first, because `VACUUM INTO`
+    refuses to overwrite.
+  - **Retention:** delete the backup after a successful launch; keep it when opening or
+    migrating fails.
+  - **Downgrade is refused.** If `user_version` is greater than the build's target,
+    `backupIfUpgrading` throws `DatabaseTooNewException` and the file is never opened
+    with Drift.
+- The backup runs in `AppDatabase.open()`, not in `onUpgrade`: `VACUUM INTO` cannot run
+  inside the transaction Drift uses for migrations.
 - Never `DROP TABLE` in a migration that ships to users. Rename, backfill, deprecate for
   one release, then remove.
 

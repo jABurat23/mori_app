@@ -1,7 +1,9 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import 'connection.dart';
 import 'fts.dart';
+import 'pre_migration_backup.dart';
 import 'tables/app_meta.dart';
 import 'tables/bookmarks.dart';
 import 'tables/chapter_state.dart';
@@ -25,8 +27,9 @@ part 'app_database.g.dart';
 /// (built against the previous schema, then migrated, then data survival is
 /// asserted).
 ///
-/// PRAGMAs are enforced in `beforeOpen` — `foreign_keys = ON` is easy to forget
-/// and silently disables every `ON DELETE CASCADE` (`docs/DATABASE.md` §2).
+/// Connection-level PRAGMAs run in `DriftNativeOptions.setup`; `foreign_keys = ON`
+/// is enforced in `beforeOpen` — it is easy to forget and silently disables every
+/// `ON DELETE CASCADE` (`docs/DATABASE.md` §2).
 ///
 /// Schema version is tracked by Drift via `PRAGMA user_version` — `app_meta`
 /// is reserved for `install_id`, `first_run_at`, `last_backup_at`,
@@ -49,18 +52,53 @@ part 'app_database.g.dart';
   views: [ReadingHistory],
 )
 class AppDatabase extends _$AppDatabase {
-  /// Opens the database at `<appSupport>/mori.sqlite`.
-  ///
-  /// `driftDatabase` from `drift_flutter` resolves the platform-appropriate
-  /// `QueryExecutor` (native on Windows, IndexedDB on the web).
-  AppDatabase() : super(driftDatabase(name: 'mori'));
+  AppDatabase._(super.executor);
 
-  /// For testing with an in-memory database.
+  /// For testing with an in-memory (or file-backed) executor.
   AppDatabase.forTesting(super.executor);
 
-  /// Schema version — starts at 1 (`docs/DATABASE.md` §1).
+  /// Opens `<ApplicationSupportDirectory>/mori.sqlite`.
+  ///
+  /// An older database is first copied to
+  /// `<ApplicationSupportDirectory>/backups/pre-migration-v<from>.db` with
+  /// `VACUUM INTO`. A database written by a newer build is refused instead of
+  /// opened (`DatabaseTooNewException`).
+  static Future<AppDatabase> open() async {
+    final databaseFile = await resolveDatabaseFile();
+
+    final backup = await backupIfUpgrading(
+      dbFile: databaseFile,
+      targetVersion: targetSchemaVersion,
+      backupDir: resolveBackupDirectory(databaseFile),
+    );
+
+    final database = AppDatabase._(
+      driftDatabase(
+        name: 'mori',
+        native: DriftNativeOptions(
+          databasePath: () async => databaseFile.path,
+          setup: applyConnectionSetup,
+        ),
+      ),
+    );
+
+    // Force the lazy connection open so migrations and `beforeOpen` run now.
+    // If this throws, the pre-migration backup above is kept (DATABASE.md §6).
+    await database.customSelect('SELECT 1').get();
+
+    // Retention: keep the copy only on failure.
+    if (backup != null) {
+      await backup.delete();
+    }
+
+    return database;
+  }
+
+  /// Schema version this build targets — starts at 1 (`docs/DATABASE.md` §1).
+  static const int targetSchemaVersion = 1;
+
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => targetSchemaVersion;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -74,17 +112,16 @@ class AppDatabase extends _$AppDatabase {
       }
     },
     beforeOpen: (details) async {
-      await customStatement('PRAGMA journal_mode = WAL;');
+      // Connection-level PRAGMAs (WAL, synchronous, busy_timeout, temp_store) run
+      // in `applyConnectionPragmas` before Drift opens the database. Only
+      // `foreign_keys` belongs here — it must run after migrations.
       await customStatement('PRAGMA foreign_keys = ON;');
-      await customStatement('PRAGMA synchronous = NORMAL;');
-      await customStatement('PRAGMA busy_timeout = 5000;');
-      await customStatement('PRAGMA temp_store = MEMORY;');
     },
     onUpgrade: (Migrator m, int from, int to) async {
-      // No migrations shipped yet. Any future migration must:
-      // 1. Copy the database file to `backups/pre-migration.db`
-      // 2. Perform the schema change (add, backfill, deprecate — never DROP)
-      // 3. Verify data survives
+      // The pre-migration backup already happened in `open()` before Drift opened
+      // the file: `VACUUM INTO` cannot run inside the transaction Drift uses for
+      // migrations. Future migrations still must add/backfill/deprecate — never
+      // DROP user data.
     },
   );
 }
