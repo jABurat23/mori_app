@@ -28,9 +28,15 @@ go; this file is the user's property. Treat every decision here as permanent.
 
 ## 2. Connection settings
 
-**Database location:** `<ApplicationSupportDirectory>/mori.sqlite`, resolved explicitly
-by `resolveDatabaseFile()` and passed to drift as `DriftNativeOptions.databasePath`.
-MORI does not use drift_flutter's default Documents folder.
+**Database location:** `%LOCALAPPDATA%\MORI\mori.sqlite`. The folder name is the code
+constant `kDataFolderName` in `lib/core/database/connection.dart`; nothing else hardcodes
+it. `resolveDataDirectory()` creates the folder if missing and is passed to drift as
+`DriftNativeOptions.databasePath`. MORI does not use drift_flutter's default Documents
+folder.
+
+**Fallback:** if `LOCALAPPDATA` is missing or empty (stripped/portable environments, CI)
+or on a non-Windows platform, the data root falls back to
+`getApplicationSupportDirectory()`. Everything below is relative to that root either way.
 
 Connection-level PRAGMAs run in the `DriftNativeOptions.setup` callback
 (`applyConnectionPragmas` in `lib/core/database/connection.dart`), before Drift opens
@@ -319,12 +325,12 @@ Keys: `install_id`, `first_run_at`, `last_backup_at`,
 ## 4. Full-text search
 
 ```sql
-CREATE VIRTUAL TABLE IF NOT EXISTS manga_fts USING fts5(
+CREATE VIRTUAL TABLE manga_fts USING fts5(
   manga_id UNINDEXED, title, alt_titles, author, description,
   tokenize = 'unicode61 remove_diacritics 2'
 );
 
-CREATE TRIGGER IF NOT EXISTS manga_fts_ai AFTER INSERT ON manga BEGIN
+CREATE TRIGGER manga_fts_ai AFTER INSERT ON manga BEGIN
   INSERT INTO manga_fts (manga_id, title, alt_titles, author, description)
   VALUES (
     new.id,
@@ -335,7 +341,7 @@ CREATE TRIGGER IF NOT EXISTS manga_fts_ai AFTER INSERT ON manga BEGIN
   );
 END;
 
-CREATE TRIGGER IF NOT EXISTS manga_fts_au
+CREATE TRIGGER manga_fts_au
 AFTER UPDATE OF title, alt_titles, author, description ON manga BEGIN
   DELETE FROM manga_fts WHERE manga_id = old.id;
   INSERT INTO manga_fts (manga_id, title, alt_titles, author, description)
@@ -348,7 +354,7 @@ AFTER UPDATE OF title, alt_titles, author, description ON manga BEGIN
   );
 END;
 
-CREATE TRIGGER IF NOT EXISTS manga_fts_ad AFTER DELETE ON manga BEGIN
+CREATE TRIGGER manga_fts_ad AFTER DELETE ON manga BEGIN
   DELETE FROM manga_fts WHERE manga_id = old.id;
 END;
 ```
@@ -367,9 +373,11 @@ mapping is not stable. The triggers own a real copy of the searchable text:
 `alt_titles` is flattened to a space-joined string with
 `(SELECT group_concat(value, ' ') FROM json_each(new.alt_titles))`.
 
-The DDL lives in `lib/core/database/fts.dart` and `onCreate` runs it immediately after
-`Migrator.createAll()`. Every statement is `IF NOT EXISTS`; a future migration must
-re-run the same batch idempotently after any rebuild of `manga`.
+The DDL lives in `lib/core/database/fts.drift` and is part of drift's schema model, so
+`drift_dev schema dump` captures the virtual table and its triggers alongside the Dart
+tables. `onCreate` creates it through `Migrator.createAll()`; there is no hand-written
+`customStatement` batch to keep in sync. A future migration that rebuilds `manga` must
+recreate the FTS table and triggers with drift's migrator (`m.delete`/`m.create`).
 
 **MATCH input must be sanitised or quoted by the DAO.** FTS5 parses raw user input as
 query syntax (`AND`, `OR`, `NEAR`, `*`, quotes) and raises a syntax error on malformed
@@ -412,23 +420,41 @@ flow.
 
 - `schemaVersion` lives in Drift's `MigrationStrategy` (tracked via `PRAGMA user_version`).
 - Every migration gets a test: build v(N-1), migrate, assert data survived.
-- Export schema snapshots (`build_runner` → `drift_schemas/`) and commit them. Verifying
-  migrations against a real old schema is the only way to catch a broken `ALTER`.
+- Export schema snapshots (`dart run drift_dev schema dump lib/core/database/app_database.dart
+  drift_schemas/`) and commit them. Verifying migrations against a real old schema is the
+  only way to catch a broken `ALTER`.
 - **Pre-migration backup, taken before the database opens.** `AppDatabase.open()` reads
   `PRAGMA user_version` first. If it is older than the build's target, it writes
-  `<ApplicationSupportDirectory>/backups/pre-migration-v<from>.db` with `VACUUM INTO`.
+  `<data root>/backups/pre-migration-v<from>.db` with `VACUUM INTO`.
   - A plain file copy is unsafe in WAL mode: committed pages can still live only in
     `mori.sqlite-wal`, so copying the main file alone can capture a stale or torn state.
     `VACUUM INTO` reads through the WAL and writes one consistent, compacted database.
   - An existing target (and its `-wal`/`-shm`) is deleted first, because `VACUUM INTO`
     refuses to overwrite.
-  - **Retention:** delete the backup after a successful launch; keep it when opening or
-    migrating fails.
+  - **Retention:** backups are **kept** after a successful migration — they are the
+    recovery path for a migration that corrupts data silently. At startup,
+    `pruneOldBackups` deletes backups older than 14 days by file modified time. Only
+    files matching `pre-migration-v*.db` are considered; anything else in `backups/` is
+    left alone, and the backup written by the current launch is always kept.
+  - **A failed pruning never blocks launch.** `AppDatabase.open()` catches and logs
+    pruning errors and continues. Pruning is also skipped entirely if the backup step
+    itself threw.
   - **Downgrade is refused.** If `user_version` is greater than the build's target,
     `backupIfUpgrading` throws `DatabaseTooNewException` and the file is never opened
     with Drift.
 - The backup runs in `AppDatabase.open()`, not in `onUpgrade`: `VACUUM INTO` cannot run
   inside the transaction Drift uses for migrations.
+- **Schema lock (`drift_schemas/drift_schema_v1.json`).**
+  `test/core/database/schema_lock_test.dart` rebuilds a fresh database and compares it
+  against the committed v1 snapshot with `SchemaVerifier` (strict: unexpected objects
+  fail too). `manga_fts` and its triggers are part of the snapshot because they are
+  declared in `lib/core/database/fts.drift`.
+  - **Until the first public release:** a schema change regenerates
+    `drift_schema_v1.json` in the same commit
+    (`dart run drift_dev schema dump lib/core/database/app_database.dart drift_schemas/`
+    and `dart run drift_dev schema generate drift_schemas/ test/generated_migrations/`).
+  - **From the first release on:** v1 is frozen. Every schema change needs
+    `schemaVersion + 1`, a new snapshot, a migration step and a migration test.
 - Never `DROP TABLE` in a migration that ships to users. Rename, backfill, deprecate for
   one release, then remove.
 

@@ -5,6 +5,12 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/common.dart' show CommonDatabase;
 import 'package:sqlite3/sqlite3.dart' show Database;
 
+/// Folder name of MORI's data root.
+///
+/// On Windows the root is `%LOCALAPPDATA%\MORI`. Keep this constant in sync with
+/// the install/uninstall docs — nothing else hardcodes the folder name.
+const String kDataFolderName = 'MORI';
+
 /// Applies the connection-level PRAGMAs to a freshly opened sqlite3 handle.
 ///
 /// This runs in `DriftNativeOptions.setup`, before Drift's `beforeOpen`.
@@ -25,16 +31,47 @@ void applyConnectionSetup(CommonDatabase db) {
   applyConnectionPragmas(db as Database);
 }
 
-/// `<ApplicationSupportDirectory>/mori.sqlite`.
+/// Resolves the data root and creates it if missing.
+///
+/// Windows uses `%LOCALAPPDATA%\MORI` — local app data, not roaming, because a
+/// library database has no business being synced by a roaming profile.
+///
+/// Fallback: when `LOCALAPPDATA` is missing or empty (stripped environments,
+/// portable builds, CI), and on every non-Windows platform, this returns
+/// `getApplicationSupportDirectory()` instead. The fallback keeps tests and
+/// future ports working without a second code path elsewhere.
+///
+/// [environment] is injectable so the Windows branch can be tested without
+/// touching the real environment.
+Future<Directory> resolveDataDirectory({
+  Map<String, String>? environment,
+}) async {
+  final env = environment ?? Platform.environment;
+
+  if (Platform.isWindows) {
+    final localAppData = env['LOCALAPPDATA'];
+    if (localAppData != null && localAppData.trim().isNotEmpty) {
+      final directory = Directory(p.join(localAppData, kDataFolderName));
+      await directory.create(recursive: true);
+      return directory;
+    }
+  }
+
+  final fallback = await getApplicationSupportDirectory();
+  await fallback.create(recursive: true);
+  return fallback;
+}
+
+/// `<data root>/mori.sqlite`.
 ///
 /// Resolved explicitly and passed to drift, instead of relying on drift_flutter's
 /// default documents directory.
-Future<File> resolveDatabaseFile() async {
-  final directory = await getApplicationSupportDirectory();
+Future<File> resolveDatabaseFile({Directory? dataDirectory}) async {
+  final directory = dataDirectory ?? await resolveDataDirectory();
   return File(p.join(directory.path, 'mori.sqlite'));
 }
 
-/// `<ApplicationSupportDirectory>/backups`, next to the database file.
+/// `<data root>/backups`, next to the database file.
 Directory resolveBackupDirectory(File databaseFile) {
   return Directory(p.join(databaseFile.parent.path, 'backups'));
 }

@@ -1,0 +1,48 @@
+-- Full-text search index (`docs/DATABASE.md` §4).
+--
+-- Declared as drift schema elements so `drift_dev schema dump` captures the table
+-- and its triggers. `manga_fts` is an ordinary FTS5 table keyed by the UNINDEXED
+-- `manga_id`, not an external-content table: with a TEXT primary key the
+-- external-content rowid mapping is not stable and `VACUUM` can desync it.
+--
+-- The triggers are deliberately narrow: only `title`, `alt_titles`, `author` and
+-- `description` changes reindex, so cover and `updated_at` writes do not.
+
+import 'tables/manga.dart';
+
+CREATE VIRTUAL TABLE manga_fts USING fts5(
+  manga_id UNINDEXED,
+  title,
+  alt_titles,
+  author,
+  description,
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER manga_fts_ai AFTER INSERT ON manga BEGIN
+  INSERT INTO manga_fts (manga_id, title, alt_titles, author, description)
+  VALUES (
+    new.id,
+    new.title,
+    (SELECT group_concat(value, ' ') FROM json_each(new.alt_titles)),
+    new.author,
+    new.description
+  );
+END;
+
+CREATE TRIGGER manga_fts_au
+AFTER UPDATE OF title, alt_titles, author, description ON manga BEGIN
+  DELETE FROM manga_fts WHERE manga_id = old.id;
+  INSERT INTO manga_fts (manga_id, title, alt_titles, author, description)
+  VALUES (
+    new.id,
+    new.title,
+    (SELECT group_concat(value, ' ') FROM json_each(new.alt_titles)),
+    new.author,
+    new.description
+  );
+END;
+
+CREATE TRIGGER manga_fts_ad AFTER DELETE ON manga BEGIN
+  DELETE FROM manga_fts WHERE manga_id = old.id;
+END;

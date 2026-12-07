@@ -235,6 +235,7 @@ A task is done when **all** apply:
 - [ ] No new dependency without a note in the commit body explaining why
 - [ ] Eight states implemented for new interactive components
 - [ ] Empty/loading/error/loaded implemented for new collection surfaces
+- [ ] Schema change -> regenerate or add the snapshot and keep the schema-lock test green
 - [ ] Works at 1100px width and at 150% display scaling
 - [ ] Keyboard reachable, focus ring visible, tooltip present if icon-only
 - [ ] `CHANGELOG.md` has a new version entry; `pubspec.yaml` version matches

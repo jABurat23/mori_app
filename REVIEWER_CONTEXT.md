@@ -101,7 +101,7 @@ lib/
 │   │   │   ├── settings.dart
 │   │   │   ├── source_fetch_cache.dart
 │   │   │   └── sources.dart
-│   │   ├── fts.dart                   // manga_fts DDL + sync triggers (customStatement)
+│   │   ├── fts.drift                  // manga_fts virtual table + 3 sync triggers
 │   │   └── views/
 │   │       └── reading_history.dart   // reading_history (view, not table)
 │   ├── logging/
@@ -137,8 +137,10 @@ All tables live under `lib/core/database/tables/`. The database class is `lib/co
 
 ### 4.1 Connection settings (`docs/DATABASE.md` §2)
 
-**Database file:** `<ApplicationSupportDirectory>/mori.sqlite`, resolved explicitly by
-`resolveDatabaseFile()` and passed as `DriftNativeOptions.databasePath` — not
+**Database file:** `%LOCALAPPDATA%\MORI\mori.sqlite` — the folder name is the code
+constant `kDataFolderName`, and `resolveDataDirectory()` creates it if missing. If
+`LOCALAPPDATA` is missing/empty or the platform is not Windows, the data root falls back
+to `getApplicationSupportDirectory()`. Passed as `DriftNativeOptions.databasePath` — not
 drift_flutter's default Documents folder.
 
 Connection-level PRAGMAs run in `DriftNativeOptions.setup`
@@ -161,9 +163,18 @@ PRAGMA foreign_keys = ON;
 **Critical:** `foreign_keys = ON` is easy to forget and silently disables every `ON DELETE CASCADE`. A startup test asserts it.
 
 **Safe open:** `AppDatabase.open()` runs `backupIfUpgrading` first. An older file is
-copied with `VACUUM INTO` to `<appSupport>/backups/pre-migration-v<from>.db`; a newer
-file throws `DatabaseTooNewException` and is never opened. A connection test asserts the
-file-backed PRAGMA values.
+copied with `VACUUM INTO` to `<data root>/backups/pre-migration-v<from>.db`; a newer file
+throws `DatabaseTooNewException` and is never opened. Backups are **kept** after a
+successful migration and pruned at startup when older than 14 days (only files matching
+`pre-migration-v*.db`, by modified time; a pruning failure is logged and never blocks
+launch). `open()` accepts `dataDirectory`, `now` and a `@visibleForTesting targetVersion`.
+
+**Schema lock:** `drift_schemas/drift_schema_v1.json` plus
+`test/generated_migrations/` are committed; `schema_lock_test.dart` rebuilds a fresh
+database and compares it to the snapshot with `SchemaVerifier` (strict). `manga_fts` and
+its triggers are in the snapshot because they are declared in
+`lib/core/database/fts.drift`. Until 1.0 a schema change regenerates the snapshot in the
+same commit; after that v1 is frozen.
 
 ### 4.2 `manga` — the user's canonical title
 
@@ -358,8 +369,10 @@ Bookmarks for a title are found by joining `chapters` → `manga_sources`.
 
 ### 4.14 `manga_fts` — FTS5 search index (not a Drift table)
 
-`manga_fts` is an ordinary FTS5 virtual table created via `customStatement` in
-`lib/core/database/fts.dart`, because Drift's table API cannot express virtual tables.
+`manga_fts` is an ordinary FTS5 virtual table declared in
+`lib/core/database/fts.drift` (imported via `@DriftDatabase(include: {...})`), so drift
+models it as a `VirtualTableInfo` and `drift_dev schema dump` includes it. `build.yaml`
+enables the `fts5` and `json1` sql modules for the analyzer.
 
 | Column | Indexed | Source |
 |---|---|---|
@@ -415,14 +428,15 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
 - HomeScreen and LibraryScreen (empty states only)
 - **Drift database schema (11 tables + reading_history view + manga_fts FTS5 index)**
   - `manga_fts` is an ordinary FTS5 table (not external-content) kept in sync by three
-    triggers; DDL in `lib/core/database/fts.dart`
+    triggers; declared in `lib/core/database/fts.drift` so drift owns it as schema
   - `manga_sources.source_id` uses `ON DELETE RESTRICT` (invariant #2 — removing a source never deletes library data)
   - FK indexes: `idx_manga_sources_manga`, `idx_bookmarks_chapter`, `idx_chapters_ms`, `idx_chapters_lang`, `idx_chapter_state_upd`, `idx_library_status`, `idx_library_added`, `idx_fetch_cache_expiry`, `idx_manga_title`
   - CHECK constraints: `manga.status`, `manga.alt_titles`, `manga.genres`, `sources.kind`, `sources.config`, `sources.enabled`, `manga_sources.status`, `library_entries.status`, `library_entries.is_favorite`, `chapter_state.progress_fraction`, `chapter_state.is_read`, `pages.headers`, `pages.page_index`, `bookmarks.page_index`
   - Schema version tracked via Drift's `PRAGMA user_version` (not duplicated in `app_meta`)
   - **Index-existence test** asserts the exact set of nine `idx_*` indexes and, via `PRAGMA index_info`, their column order matches `docs/DATABASE.md` §5
-- **Safe open** (`AppDatabase.open()`): explicit `<ApplicationSupportDirectory>/mori.sqlite`, connection PRAGMAs in `DriftNativeOptions.setup`, pre-open `VACUUM INTO` backup, and downgrade refusal (`DatabaseTooNewException`)
-- Tests: 53 database + 17 shell/theme = 70 total (includes 9 `manga_fts`, 7 backup, 1 connection test)
+- **Safe open** (`AppDatabase.open()`): `%LOCALAPPDATA%\MORI\mori.sqlite` (constant `kDataFolderName`, documented fallback), connection PRAGMAs in `DriftNativeOptions.setup`, pre-open `VACUUM INTO` backup, downgrade refusal (`DatabaseTooNewException`), and 14-day backup pruning that never blocks launch
+- **Schema lock**: `drift_schemas/drift_schema_v1.json` + `test/generated_migrations/` committed; `schema_lock_test.dart` validates a fresh database against v1 with strict `SchemaVerifier` (covers `manga_fts` and its triggers)
+- Tests: 65 database + 17 shell/theme = 82 total (includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema lock)
 
 ### Pending
 
@@ -452,7 +466,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (70 passing)
+# Run tests (82 passing)
 flutter test
 
 # Build Windows debug
@@ -464,6 +478,8 @@ flutter run -d windows
 
 **Environment gotchas:**
 - `sqlite3` is now a **direct** dependency, pinned exactly to `3.9.2` (the version already resolved transitively). It is needed for `VACUUM INTO` in `pre_migration_backup.dart` and for the raw `Database` type in `connection.dart`. Do not let the version drift.
+- `build.yaml` enables the `fts5` and `json1` sql modules for `drift_dev`; without them the analyzer rejects `lib/core/database/fts.drift`.
+- After any schema change run **both** `dart run drift_dev schema dump lib/core/database/app_database.dart drift_schemas/` and `dart run drift_dev schema generate drift_schemas/ test/generated_migrations/`, or `schema_lock_test.dart` fails.
 - `sqlite3_flutter_libs` is EOL (`0.6.0+eol`). SQLite ships via `sqlite3` 3.x native assets from `drift_flutter`. Do not re-add it.
 - `riverpod_lint`/`custom_lint` are unusable against Riverpod 3.5.0 (`analyzer_plugin` conflict). Dropped.
 - `window_manager` 0.7 is a rewrite on `nativeapi`: use `WindowManager.instance.getCurrent()`, not `windowManager` singleton or `WindowOptions`.
@@ -508,7 +524,12 @@ Never edit or delete a released entry. Bump `version:` in `pubspec.yaml` to matc
 
 | File | Purpose |
 |---|---|
-| `lib/core/database/app_database.dart` | Drift database class + MigrationStrategy + PRAGMAs |
+| `lib/core/database/app_database.dart` | Drift database class + MigrationStrategy + `open()` |
+| `lib/core/database/connection.dart` | Data root (`kDataFolderName`), DB path, connection PRAGMAs |
+| `lib/core/database/pre_migration_backup.dart` | `VACUUM INTO` backup, downgrade guard, 14-day pruning |
+| `lib/core/database/fts.drift` | `manga_fts` virtual table + 3 sync triggers |
+| `drift_schemas/drift_schema_v1.json` | Frozen v1 schema snapshot (schema lock) |
+| `test/generated_migrations/` | `SchemaVerifier` helper generated from the snapshot |
 | `lib/core/database/tables/*.dart` | 11 individual table definitions |
 | `lib/core/database/views/reading_history.dart` | reading_history view definition |
 | `lib/app/router/app_router.dart` | GoRouter + StatefulShellRoute.indexedStack |

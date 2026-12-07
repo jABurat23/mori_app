@@ -82,3 +82,37 @@ Future<File?> backupIfUpgrading({
     raw.close();
   }
 }
+
+/// Deletes pre-migration backups older than [maxAge] from [backupDir].
+///
+/// Only files whose name matches `pre-migration-v*.db` are considered — anything
+/// else in the folder is left alone. Age is the file's modified time, not its
+/// name, so a freshly written copy is always kept. A file exactly [maxAge] old is
+/// kept; only strictly older files are deleted.
+///
+/// Returns how many files were deleted. A missing directory is not an error.
+Future<int> pruneOldBackups(
+  Directory backupDir, {
+  required DateTime now,
+  Duration maxAge = const Duration(days: 14),
+}) async {
+  if (!await backupDir.exists()) {
+    return 0;
+  }
+
+  var deleted = 0;
+  await for (final entity in backupDir.list()) {
+    if (entity is! File) {
+      continue;
+    }
+    final name = p.basename(entity.path);
+    if (!name.startsWith('pre-migration-v') || !name.endsWith('.db')) {
+      continue;
+    }
+    if (now.difference((await entity.stat()).modified) > maxAge) {
+      await entity.delete();
+      deleted++;
+    }
+  }
+  return deleted;
+}

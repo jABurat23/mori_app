@@ -1,8 +1,12 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:path/path.dart' as p;
 
+import '../logging/app_logger.dart';
 import 'connection.dart';
-import 'fts.dart';
 import 'pre_migration_backup.dart';
 import 'tables/app_meta.dart';
 import 'tables/bookmarks.dart';
@@ -50,6 +54,7 @@ part 'app_database.g.dart';
     AppMeta,
   ],
   views: [ReadingHistory],
+  include: {'fts.drift'},
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase._(super.executor);
@@ -57,20 +62,45 @@ class AppDatabase extends _$AppDatabase {
   /// For testing with an in-memory (or file-backed) executor.
   AppDatabase.forTesting(super.executor);
 
-  /// Opens `<ApplicationSupportDirectory>/mori.sqlite`.
+  /// Opens `<data root>/mori.sqlite`, where the data root is
+  /// `%LOCALAPPDATA%\MORI` on Windows (`docs/DATABASE.md` §2).
   ///
-  /// An older database is first copied to
-  /// `<ApplicationSupportDirectory>/backups/pre-migration-v<from>.db` with
-  /// `VACUUM INTO`. A database written by a newer build is refused instead of
-  /// opened (`DatabaseTooNewException`).
-  static Future<AppDatabase> open() async {
-    final databaseFile = await resolveDatabaseFile();
+  /// Order matters:
+  /// 1. An older database is copied to `<data root>/backups/pre-migration-v<from>.db`
+  ///    with `VACUUM INTO`. A database written by a newer build is refused instead
+  ///    of opened ([DatabaseTooNewException]).
+  /// 2. Backups older than 14 days are pruned. Pruning is best effort — a failure
+  ///    is logged and never blocks launch, and it is skipped entirely when step 1
+  ///    threw.
+  /// 3. The database is opened and forced through migrations and `beforeOpen`.
+  ///
+  /// Backups are kept after a successful migration: they are the recovery path for
+  /// a migration that corrupts data silently.
+  ///
+  /// [dataDirectory], [now] and [targetVersion] are test seams.
+  static Future<AppDatabase> open({
+    Directory? dataDirectory,
+    DateTime? now,
+    @visibleForTesting int? targetVersion,
+  }) async {
+    final root = dataDirectory ?? await resolveDataDirectory();
+    final databaseFile = File(p.join(root.path, 'mori.sqlite'));
 
-    final backup = await backupIfUpgrading(
+    await backupIfUpgrading(
       dbFile: databaseFile,
-      targetVersion: targetSchemaVersion,
+      targetVersion: targetVersion ?? targetSchemaVersion,
       backupDir: resolveBackupDirectory(databaseFile),
     );
+
+    try {
+      await pruneOldBackups(
+        resolveBackupDirectory(databaseFile),
+        now: now ?? DateTime.now(),
+      );
+    } catch (error, stackTrace) {
+      // Retention is housekeeping; it must never stop the app from starting.
+      AppLogger.log.warning('Could not prune old backups', error, stackTrace);
+    }
 
     final database = AppDatabase._(
       driftDatabase(
@@ -83,13 +113,7 @@ class AppDatabase extends _$AppDatabase {
     );
 
     // Force the lazy connection open so migrations and `beforeOpen` run now.
-    // If this throws, the pre-migration backup above is kept (DATABASE.md §6).
     await database.customSelect('SELECT 1').get();
-
-    // Retention: keep the copy only on failure.
-    if (backup != null) {
-      await backup.delete();
-    }
 
     return database;
   }
@@ -104,12 +128,6 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (Migrator m) async {
       await m.createAll();
-      // FTS5 virtual tables and triggers cannot be expressed in Drift's table API,
-      // so they run here. Every statement is IF NOT EXISTS: a future migration must
-      // re-run this same batch idempotently after any rebuild of `manga`.
-      for (final statement in mangaFtsStatements) {
-        await customStatement(statement);
-      }
     },
     beforeOpen: (details) async {
       // Connection-level PRAGMAs (WAL, synchronous, busy_timeout, temp_store) run

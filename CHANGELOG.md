@@ -1,4 +1,26 @@
 ---
+## [0.4.7] - 2026-12-07
+
+### Added
+- **App data now lives in `%LOCALAPPDATA%\MORI`**: the database is
+  `%LOCALAPPDATA%\MORI\mori.sqlite` and backups sit beside it in `backups/`. The folder
+  name is the constant `kDataFolderName`; environments without `LOCALAPPDATA` fall back
+  to the app-support directory.
+- **Backup retention**: pre-migration backups are kept after a successful migration and
+  pruned at startup once they are older than 14 days. Only `pre-migration-v*.db` files
+  are touched, and a failed pruning never blocks launch.
+- **Schema lock**: the v1 schema is committed as `drift_schemas/drift_schema_v1.json`,
+  with a test that rebuilds a fresh database and fails if the schema drifts from it.
+
+### Changed
+- `manga_fts` and its three sync triggers are declared in `lib/core/database/fts.drift`
+  instead of a hand-written SQL batch, so schema snapshots now include full-text search.
+- `AppDatabase.open()` accepts a data directory, clock and target schema version so the
+  open path can be tested against real files.
+
+### Removed
+- The `customStatement` FTS bootstrap in `onCreate`.
+
 ## [0.4.6] - 2026-12-07
 
 ### Added
