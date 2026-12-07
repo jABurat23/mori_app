@@ -2,9 +2,9 @@
 
 **Purpose:** Handoff context for a reviewer agent auditing the MORI codebase and database schema.
 **Project:** MORI — standalone Windows desktop manga/manhwa reader (Flutter + Dart)
-**Version:** `0.4.3+1` (`pubspec.yaml`)
+**Version:** `0.5.0+1` (`pubspec.yaml`)
 **Git state:** Working tree clean. Run `git log -1` for the latest commit hash.
-**Date generated:** Fri Dec 04 2026
+**Date generated:** Tue Dec 08 2026
 
 ---
 
@@ -19,19 +19,33 @@
 
 **Explicit questions for the reviewer:**
 
-1. **Cascade contradiction (BLOCKER):** `manga_sources.source_id` was changed from `ON DELETE CASCADE` to `ON DELETE RESTRICT` to satisfy invariant #2 ("removing a source never deletes library data"). Is `RESTRICT` the right action, or should sources be soft-deleted (`enabled = 0`) with a separate cleanup job? Are there other cascade paths that could still delete library data?
+1. **Repository transaction boundaries:** `LibraryRepository.add`, `upsertChapters`,
+   `replacePages`, source removal and merge each wrap their multi-row writes in a Drift
+   transaction. Is any path still able to half-write? Pay attention to the pre-checks that
+   run before the transaction starts.
 
-2. **Timestamps and REPLACE writes:**
-   - (a) Are all timestamps epoch millis? Check that no table uses Drift `dateTime()` (default = seconds) unless a millis converter is configured.
-   - (b) Are there any REPLACE-style writes (`insertOrReplace` / `INSERT OR REPLACE`) that could fire cascades? Chapter sync must use `insertOnConflictUpdate`, never REPLACE.
+2. **Chapter refresh semantics:** a refresh upserts by `(manga_source_id,
+   source_chapter_key)`, keeps the existing chapter id and `fetched_at` is re-stamped.
+   Chapters that vanish upstream are deliberately not deleted. Is retaining stale chapters
+   the right trade-off versus losing progress and bookmarks?
 
-3. **`bookmarks.manga_id` redundancy:** `bookmarks` stores both `manga_id` and `chapter_id`. `chapter_id` already joins to `manga_id` via `chapters`. Should `manga_id` be dropped to eliminate inconsistency risk, or kept for query convenience with a consistency check?
+3. **UUIDv7 ordering:** ids carry the clock's millisecond in their 48-bit prefix. The
+   `uuid` package randomises the remaining bits, so ids generated inside one millisecond
+   are not guaranteed to sort in creation order. Confirm nothing assumes per-millisecond
+   ordering; ids are treated as opaque keys.
 
-4. **`is_read` vs `is_completed` semantics:** The difference between these two flags is not defined anywhere. Should one be derived from the other, or are they independent user actions?
+4. **Merge policy:** `MangaMergeRepository.merge` moves every `manga_sources` row from the
+   duplicate title to the kept title, then deletes the duplicate. Chapters, progress and
+   bookmarks move with the source row; the duplicate's `library_entries` row is discarded.
+   Is dropping the duplicate's shelf status/notes acceptable, or should they be merged?
 
-5. **Cross-source progress:** Progress is stored per source chapter. Reading chapter 50 on MangaDex then switching sources shows everything as unread. Should the DAO layer aggregate progress across sources for the same manga?
+5. **FTS query sanitisation (next):** `manga_fts` exists but no repository exposes search
+   yet. When the DAO lands, every user string must be escaped for FTS5 `MATCH` before it
+   reaches SQL. Flag the design before it is written.
 
-6. **`pages.url` cache safety:** Sources like MangaDex hand out short-lived page URLs. Is `pages.url` safe to cache long-term, given that sources can issue short-lived URLs? Should URLs be treated as TTL'd using `fetched_at`?
+6. **`pages.url` lifetime:** the chapter repository replaces a page list wholesale on
+   re-resolve and never treats a stored URL as permanent. Confirm nothing else caches a
+   resolved URL beyond the reader session.
 
 **Expected output format:**
 - For each finding: severity level, location (file:line), description, and recommended fix.
@@ -111,6 +125,8 @@ lib/
 │   ├── l10n/
 │   │   └── mori_strings.dart          // all user-visible strings (single lookup)
 │   └── utilities/
+│       ├── clock.dart                 // Clock + SystemClock (UTC)
+│       ├── id_generator.dart          // IdGenerator + UuidV7Generator
 │       └── single_instance.dart       // loopback port lock (47821)
 ├── shared/
 │   ├── icons/
@@ -120,8 +136,24 @@ lib/
 │   │   ├── mori_focus_ring.dart       // MoriFocusRing (2px ring, 4px reserved padding)
 │   │   └── mori_page.dart             // MoriPage + MoriEmptyState
 │   └── extensions/
-├── domain/                            // empty — entities + repo interfaces not yet built
-├── data/                              // empty — repositories + sources not yet built
+├── domain/                            // pure Dart — no Flutter, Drift or Dio
+│   ├── commands/
+│   │   └── library_addition.dart      // add-to-library command (ids/clock assigned by repo)
+│   ├── entities/                      // manga, source, manga_source, chapter,
+│   │                                  // chapter_progress, reader_page, library_entry
+│   ├── enums/                         // manga_status, source_kind, manga_source_status,
+│   │                                  // library_status (storageValue + parse)
+│   ├── exceptions/                    // MoriDataException + typed failures
+│   ├── read_models/
+│   │   └── library_item.dart          // manga + entry join result
+│   ├── repositories/                  // library, chapter, source, manga_merge contracts
+│   └── value_objects/
+│       └── reading_progress.dart      // (pageIndex, fraction), validated 0..1
+├── data/
+│   ├── mappers/                       // Drift rows/companions ↔ domain entities (JSON,
+│   │                                  // epoch millis, enum storage values)
+│   └── repositories/                  // DriftLibraryRepository, DriftChapterRepository,
+│                                      // DriftSourceRepository, DriftMangaMergeRepository
 └── features/
     ├── home/presentation/home_screen.dart       // empty state
     └── library/presentation/library_screen.dart // empty state
@@ -401,7 +433,7 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
 
 ---
 
-## 5. Key Architectural Invariants (`docs/AGENTS.md` §2)
+## 5. Key Architectural Invariants (`AGENTS.md` §2)
 
 1. **The reader never imports a source.** It consumes `ReaderPage` values only.
 2. **Removing a source never deletes library data.** Disable and mark unavailable; never cascade into `manga`, `chapters`, `chapter_state`, or `bookmarks`.
@@ -415,7 +447,7 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
 
 ## 6. What's Done vs Pending
 
-### Done (commits `0.1.0` → `0.4.3`)
+### Done (commits `0.1.0` → `0.5.0`)
 
 - Docs: `docs/DESIGN.md`, `docs/DATABASE.md`, `docs/SOURCES.md`, `AGENTS.md`, `CHANGELOG.md`
 - Flutter Windows project scaffolded, 21 pinned deps
@@ -436,11 +468,27 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
   - **Index-existence test** asserts the exact set of nine `idx_*` indexes and, via `PRAGMA index_info`, their column order matches `docs/DATABASE.md` §5
 - **Safe open** (`AppDatabase.open()`): `%LOCALAPPDATA%\MORI\mori.sqlite` (constant `kDataFolderName`, documented fallback), connection PRAGMAs in `DriftNativeOptions.setup`, pre-open `VACUUM INTO` backup, downgrade refusal (`DatabaseTooNewException`), and 14-day backup pruning that never blocks launch
 - **Schema lock**: `drift_schemas/drift_schema_v1.json` + `test/generated_migrations/` committed; `schema_lock_test.dart` validates a fresh database against v1 with strict `SchemaVerifier` (covers `manga_fts` and its triggers)
-- Tests: 65 database + 17 shell/theme = 82 total (includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema lock)
+- **Domain + Drift repository layer (0.5.0)**:
+  - `lib/domain/` holds entities, enums, `ReadingProgress`, typed exceptions, read models,
+    the `LibraryAddition` command and four repository interfaces. A test enforces that no
+    domain file imports Flutter, Drift, Dio, `lib/data` or `lib/features`.
+  - `UuidV7Generator` + `Clock` in `lib/core/utilities/`; repositories take both so writes
+    are deterministic in tests.
+  - `DriftLibraryRepository`: joined library stream (shelf/favourite filters), transactional
+    add, entry updates and cascade remove.
+  - `DriftChapterRepository`: chapter upsert by source key that preserves ids, progress and
+    bookmarks; progress writes stamped from the clock; atomic page-list replacement.
+  - `DriftSourceRepository`: install/update, enable/disable, and removal refused while any
+    title still references the source (`SourceInUseException`).
+  - `DriftMangaMergeRepository`: duplicate groups by normalised title+author; merge moves
+    source records and keeps chapters/progress.
+- Tests: 126 total (65 database, 44 domain/data, 17 shell/theme) — includes 9 `manga_fts`,
+  7 backup, 1 connection, 11 `open()`, 1 schema lock, 35 repository, and the domain purity
+  guard
 
 ### Pending
 
-- Drift repository/DAO layer (manga/chapter CRUD, progress writes, sanitised FTS queries)
+- FTS5 search queries in a repository/DAO, with `MATCH` escaping, and Browse wiring
 - Library grid loaded state (currently only empty state)
 - Source adapters: Local Files CBZ/ZIP + MangaDex
 - Reader (vertical + paged, no sidebar/chrome)
@@ -466,7 +514,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (82 passing)
+# Run tests (126 passing)
 flutter test
 
 # Build Windows debug
@@ -506,7 +554,7 @@ Never edit or delete a released entry. Bump `version:` in `pubspec.yaml` to matc
 
 ---
 
-## 9. Review Checklist (per `docs/AGENTS.md` §7 Definition of Done)
+## 9. Review Checklist (per `AGENTS.md` §7 Definition of Done)
 
 - [ ] `flutter analyze` clean, `dart format` applied
 - [ ] New logic has a unit test; new widget has a widget or golden test
@@ -530,6 +578,12 @@ Never edit or delete a released entry. Bump `version:` in `pubspec.yaml` to matc
 | `lib/core/database/fts.drift` | `manga_fts` virtual table + 3 sync triggers |
 | `drift_schemas/drift_schema_v1.json` | Frozen v1 schema snapshot (schema lock) |
 | `test/generated_migrations/` | `SchemaVerifier` helper generated from the snapshot |
+| `lib/domain/repositories/*.dart` | Repository contracts (pure Dart) |
+| `lib/domain/value_objects/reading_progress.dart` | `(pageIndex, fraction)` validation |
+| `lib/data/repositories/*.dart` | Drift implementations, transactions and cascade rules |
+| `lib/data/mappers/*.dart` | Row/companion ↔ entity mapping (JSON, epoch millis, enums) |
+| `lib/core/utilities/clock.dart` | UTC wall clock seam |
+| `lib/core/utilities/id_generator.dart` | UUIDv7 generator |
 | `lib/core/database/tables/*.dart` | 11 individual table definitions |
 | `lib/core/database/views/reading_history.dart` | reading_history view definition |
 | `lib/app/router/app_router.dart` | GoRouter + StatefulShellRoute.indexedStack |

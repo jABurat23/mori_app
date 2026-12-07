@@ -1,4 +1,25 @@
 ---
+## [0.5.0] - 2026-12-08
+
+### Added
+- **Domain model**: immutable entities for titles, installed sources, source records,
+  chapters, resolved reader pages, progress and library entries, with typed enums that
+  map to the schema's stored values.
+- **Repository contracts**: library, chapter/progress/page, source and duplicate-merge
+  interfaces in `lib/domain/`, so the reader and UI never touch Drift rows.
+- **Drift repositories**: adding a title writes its source record, chapters and library
+  entry in one transaction; a chapter refresh keeps existing ids and progress; deleting a
+  source that still has library titles is refused; merging duplicate titles moves their
+  source records without losing chapters, progress or bookmarks.
+- **UUIDv7 ids and an injectable clock** (`lib/core/utilities/`): repository writes use
+  one clock, and ids sort by creation time.
+- **Domain purity test**: `lib/domain/` is checked to import no Flutter, Drift, Dio, data
+  or feature code.
+
+### Changed
+- Chapter refreshes upsert by source chapter key. Chapters that disappear upstream are
+  kept, because deleting them would discard reading progress.
+
 ## [0.4.7] - 2026-12-07
 
 ### Added
