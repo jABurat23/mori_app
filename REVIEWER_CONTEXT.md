@@ -2,7 +2,7 @@
 
 **Purpose:** Handoff context for a reviewer agent auditing the MORI codebase and database schema.
 **Project:** MORI — standalone Windows desktop manga/manhwa reader (Flutter + Dart)
-**Version:** `0.5.0+1` (`pubspec.yaml`)
+**Version:** `0.5.1+1` (`pubspec.yaml`)
 **Git state:** Working tree clean. Run `git log -1` for the latest commit hash.
 **Date generated:** Tue Dec 08 2026
 
@@ -17,35 +17,53 @@
 - **Should fix:** performance, correctness, or maintainability issue. Fix before the DAO layer locks the shape in.
 - **Nit:** style, documentation, or minor improvement. Optional.
 
-**Explicit questions for the reviewer:**
+**Explicit questions for the reviewer.** These were open at 0.5.0; 0.5.1 gives the current
+answer, and the question left is whether the answer is right.
 
-1. **Repository transaction boundaries:** `LibraryRepository.add`, `upsertChapters`,
-   `replacePages`, source removal and merge each wrap their multi-row writes in a Drift
-   transaction. Is any path still able to half-write? Pay attention to the pre-checks that
-   run before the transaction starts.
+1. **Repository transaction boundaries.** `add`, `linkSource`, `upsertChapters`,
+   `saveProgress`, `setRead`, `replacePages`, `remove` and `merge` each open exactly one
+   transaction, and the shared chapter writer (`lib/data/chapter_writer.dart`) runs inside
+   the caller's transaction so title, source record, chapters, stats and library entry
+   commit or roll back together. `test/data/repositories/repository_atomicity_test.dart`
+   forces a mid-transaction failure (repeating id; a `BEFORE UPDATE` trigger) and asserts
+   zero rows survive, including zero `manga_fts` rows. **Question:** is any pre-check still
+   outside the transaction in a way that makes a race observable?
 
-2. **Chapter refresh semantics:** a refresh upserts by `(manga_source_id,
-   source_chapter_key)`, keeps the existing chapter id and `fetched_at` is re-stamped.
-   Chapters that vanish upstream are deliberately not deleted. Is retaining stale chapters
-   the right trade-off versus losing progress and bookmarks?
+2. **Chapter refresh semantics.** A refresh upserts by `(manga_source_id,
+   source_chapter_key)` and preserves the existing chapter id, progress and bookmarks.
+   Chapters that disappear upstream are **not** deleted: dropping them would silently
+   destroy reading progress for a source hiccup. `chapter_count` therefore counts what the
+   library holds, not what the last fetch returned. **Question:** should the UI mark
+   stale-only chapters, and is a manual "prune missing chapters" action needed?
 
-3. **UUIDv7 ordering:** ids carry the clock's millisecond in their 48-bit prefix. The
-   `uuid` package randomises the remaining bits, so ids generated inside one millisecond
-   are not guaranteed to sort in creation order. Confirm nothing assumes per-millisecond
-   ordering; ids are treated as opaque keys.
+3. **UUIDv7 ordering.** Ids carry the clock's millisecond in their 48-bit prefix and random
+   bits after it. A test generates 100,000 ids inside one fixed millisecond (all unique,
+   all lowercase) and a second test asserts strict `compareTo` ordering when the clock
+   advances 1 ms per id. Ids generated within one millisecond have no defined relative
+   order, so every query orders by an explicit column. **Question:** confirm no UI sorts
+   a list by id and expects insertion order.
 
-4. **Merge policy:** `MangaMergeRepository.merge` moves every `manga_sources` row from the
-   duplicate title to the kept title, then deletes the duplicate. Chapters, progress and
-   bookmarks move with the source row; the duplicate's `library_entries` row is discarded.
-   Is dropping the duplicate's shelf status/notes acceptable, or should they be merged?
+4. **Merge policy.** Duplicate groups key on `normalizeTitle` only and report
+   `authorsDiffer` rather than hiding a same-title/different-author match. `merge` moves
+   every `manga_sources` row to the kept title, unions alt titles and adds the duplicate's
+   own title when it differs from the kept one, and leaves every other manga column as the
+   kept title's (title, description, author, artist, genres, status, year, cover). Library
+   entries combine as: favourite OR, kept notes first with the duplicate's appended after a
+   blank line when different, earliest `added_at`, latest `last_read_at`, and the kept
+   card's status and `sort_order`. The duplicate's cover file is deleted after commit when
+   nothing else references it. **Question:** should a merge adopt a missing cover or
+   description from the duplicate instead of discarding them?
 
-5. **FTS query sanitisation (next):** `manga_fts` exists but no repository exposes search
+5. **FTS query sanitisation (next).** `manga_fts` exists but no repository exposes search
    yet. When the DAO lands, every user string must be escaped for FTS5 `MATCH` before it
    reaches SQL. Flag the design before it is written.
 
-6. **`pages.url` lifetime:** the chapter repository replaces a page list wholesale on
-   re-resolve and never treats a stored URL as permanent. Confirm nothing else caches a
-   resolved URL beyond the reader session.
+6. **`pages.url` lifetime.** The chapter repository now merges a re-resolved page list by
+   `(chapter_id, page_index)` instead of deleting it: unchanged URLs keep their measured
+   `width`/`height`/`byte_size`, changed URLs clear them, and indexes no longer present are
+   removed. Stored URLs are still not permanent. **Question:** is clearing dimensions on a
+   URL change the right invalidation signal, given signed URLs can change per session while
+   the image is identical?
 
 **Expected output format:**
 - For each finding: severity level, location (file:line), description, and recommended fix.
@@ -138,18 +156,24 @@ lib/
 │   └── extensions/
 ├── domain/                            // pure Dart — no Flutter, Drift or Dio
 │   ├── commands/
-│   │   └── library_addition.dart      // add-to-library command (ids/clock assigned by repo)
+│   │   ├── library_addition.dart      // add-to-library command (ids/clock assigned by repo)
+│   │   └── source_link_addition.dart  // attach another source to an existing title
 │   ├── entities/                      // manga, source, manga_source, chapter,
 │   │                                  // chapter_progress, reader_page, library_entry
 │   ├── enums/                         // manga_status, source_kind, manga_source_status,
 │   │                                  // library_status (storageValue + parse)
 │   ├── exceptions/                    // MoriDataException + typed failures
 │   ├── read_models/
-│   │   └── library_item.dart          // manga + entry join result
+│   │   ├── library_item.dart          // manga + entry join result
+│   │   ├── sync_result.dart           // inserted / updated / unchanged counts
+│   │   └── duplicate_group.dart       // candidate duplicates + authorsDiffer
 │   ├── repositories/                  // library, chapter, source, manga_merge contracts
 │   └── value_objects/
-│       └── reading_progress.dart      // (pageIndex, fraction), validated 0..1
+│       ├── reading_progress.dart      // (pageIndex, fraction), validated 0..1
+│       └── title_normalizer.dart      // duplicate key: case/punctuation/space folded
 ├── data/
+│   ├── chapter_writer.dart            // the one chapter sync path (ids, counts, stats)
+│   ├── cover_files.dart               // reference-checked, best-effort cover deletion
 │   ├── mappers/                       // Drift rows/companions ↔ domain entities (JSON,
 │   │                                  // epoch millis, enum storage values)
 │   └── repositories/                  // DriftLibraryRepository, DriftChapterRepository,
@@ -245,7 +269,11 @@ same commit; after that v1 is frozen.
 | `installed_at` | INTEGER NOT NULL | epoch millis |
 | `updated_at` | INTEGER NOT NULL | epoch millis |
 
-**Rule:** `enabled = 0` never cascades — it only hides the source from Browse.
+**Rule:** `enabled = 0` never cascades — it only hides the source from Browse. An
+install/update upserts metadata only (`display_name`, `version`, `kind`, `lang`, `config`,
+`updated_at`) and never rewrites `enabled` or `installed_at`, so updating an adapter cannot
+silently re-enable a source the user switched off. `ensureBuiltinSources()` registers
+`local` ("Local Files") and `mangadex` ("MangaDex") insert-only at startup.
 
 **CHECK constraints:** `kind` enum, `json_valid(config)`.
 
@@ -267,6 +295,10 @@ same commit; after that v1 is frozen.
 **Constraint:** `UNIQUE (source_id, source_manga_key)`
 
 **Key design point:** `chapters` hangs off `manga_sources`, not `manga`. One series on three sources has three different chapter lists, numbering schemes, and page counts.
+
+`chapter_count`, `latest_chapter_number` and `last_synced_at` are refreshed by every
+chapter write and describe what the library holds, including chapters retained after they
+disappeared upstream.
 
 Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disabled (`enabled = 0`) or marked unavailable, never deleted. This enforces rule 3: removing a source never deletes library data.
 
@@ -309,7 +341,7 @@ Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disable
 
 **CHECK constraint:** `json_valid(headers)`.
 
-**Rule:** Rows written only after a chapter is opened. `width`/`height` fill in on first load — enables double-page spread layout without layout jump.
+**Rule:** Rows written only after a chapter is opened. `width`/`height` fill in on first load — enables double-page spread layout without layout jump. A re-resolve merges by `(chapter_id, page_index)`: same URL keeps the measurement, a changed URL clears it, and indexes that vanished are deleted. `setPageDimensions` records a measurement and rejects non-positive values.
 
 ### 4.7 `library_entries` — one per manga, not per source
 
@@ -323,7 +355,7 @@ Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disable
 | `added_at` | INTEGER NOT NULL | epoch millis |
 | `last_read_at` | INTEGER | nullable |
 
-**Rule:** The library is a set of titles, not source entries. One series followed on two sources = one library card.
+**Rule:** The library is a set of titles, not source entries. One series followed on two sources = one library card. `last_read_at` is written in the same transaction as chapter progress (chapter → `manga_sources` → `manga`); there is no separate `recordRead` call that can lag.
 
 **CHECK constraint:** `status` enum.
 
@@ -339,7 +371,10 @@ Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disable
 
 **CHECK constraint:** `progress_fraction BETWEEN 0 AND 1` (or NULL), `is_read IN (0, 1)`.
 
-**Rule:** One row per chapter, created on first open. Absence = unread. `is_read` is set when the reader reaches the last page or the user marks the chapter read. "In progress" = row exists, `is_read = 0`, `progress > 0`. Writes are debounced (~500ms) and flushed on chapter close + window close.
+**Rule:** One row per chapter, created on first open. Absence = unread. `is_read` is set when the reader reaches the last page or the user marks the chapter read. "In progress" = row exists, `is_read = 0`, `progress > 0`. Read state is **sticky**: `saveProgress` ORs the flag with the stored value, so a debounced write racing "mark read" cannot unread a chapter; `setRead(false)` deletes the row and is the only way back. Writes are debounced (~500ms) and flushed on chapter close + window close.
+
+The full set of repository invariants is in `docs/DATABASE.md` §3.13; the tests under
+`test/data/repositories/` assert them.
 
 ### 4.9 `reading_history` — view, not a table
 
@@ -447,7 +482,7 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
 
 ## 6. What's Done vs Pending
 
-### Done (commits `0.1.0` → `0.5.0`)
+### Done (commits `0.1.0` → `0.5.1`)
 
 - Docs: `docs/DESIGN.md`, `docs/DATABASE.md`, `docs/SOURCES.md`, `AGENTS.md`, `CHANGELOG.md`
 - Flutter Windows project scaffolded, 21 pinned deps
@@ -482,9 +517,26 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
     title still references the source (`SourceInUseException`).
   - `DriftMangaMergeRepository`: duplicate groups by normalised title+author; merge moves
     source records and keeps chapters/progress.
-- Tests: 126 total (65 database, 44 domain/data, 17 shell/theme) — includes 9 `manga_fts`,
-  7 backup, 1 connection, 11 `open()`, 1 schema lock, 35 repository, and the domain purity
-  guard
+- **Data-layer fixups (0.5.1)**:
+  - `lib/data/chapter_writer.dart` is the single chapter sync path used by `add`,
+    `linkSource` and `upsertChapters`: upsert by `(manga_source_id, source_chapter_key)`,
+    keep ids, never delete missing chapters, reject duplicate keys before writing, refresh
+    the source's counts and `last_synced_at`, and return `SyncResult`.
+  - Source upserts write metadata columns only; `ensureBuiltinSources()` is insert-only.
+  - `linkSource` attaches a second source to an existing title idempotently and throws
+    `LibraryEntryExistsException` (carrying the owning manga id) on a key conflict.
+  - `saveProgress` ORs `is_read` and stamps `library_entries.last_read_at` in the same
+    transaction; `setRead(false)` deletes the row; `recordRead` is removed.
+  - `replacePages` merges by page index and preserves dimensions for unchanged URLs;
+    `setPageDimensions` validates and records measurements.
+  - `findDuplicateGroups` returns `DuplicateGroup{items, authorsDiffer}` grouped by
+    `normalizeTitle` only; `merge` unions alt titles (including the duplicate's own title
+    when it differs), combines library entries without rewriting the kept metadata, and
+    deletes the duplicate cover only if nothing else references it.
+  - `lib/data/cover_files.dart` deletes unreferenced covers after commit, best effort.
+- Tests: 155 total — includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
+  lock, 70+ repository (including rollback/atomicity), 100,000-id UUIDv7 uniqueness plus
+  strict 1 ms ordering, and the domain purity guard
 
 ### Pending
 
@@ -514,7 +566,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (126 passing)
+# Run tests (155 passing)
 flutter test
 
 # Build Windows debug
@@ -580,6 +632,10 @@ Never edit or delete a released entry. Bump `version:` in `pubspec.yaml` to matc
 | `test/generated_migrations/` | `SchemaVerifier` helper generated from the snapshot |
 | `lib/domain/repositories/*.dart` | Repository contracts (pure Dart) |
 | `lib/domain/value_objects/reading_progress.dart` | `(pageIndex, fraction)` validation |
+| `lib/domain/value_objects/title_normalizer.dart` | duplicate key: case/punctuation/space folded |
+| `lib/domain/read_models/*.dart` | `LibraryItem`, `SyncResult`, `DuplicateGroup` |
+| `lib/data/chapter_writer.dart` | the single chapter sync path (ids, counts, stats) |
+| `lib/data/cover_files.dart` | reference-checked, best-effort cover deletion |
 | `lib/data/repositories/*.dart` | Drift implementations, transactions and cascade rules |
 | `lib/data/mappers/*.dart` | Row/companion ↔ entity mapping (JSON, epoch millis, enums) |
 | `lib/core/utilities/clock.dart` | UTC wall clock seam |
@@ -598,6 +654,7 @@ Never edit or delete a released entry. Bump `version:` in `pubspec.yaml` to matc
 | `docs/DATABASE.md` | Normative database contract |
 | `docs/DESIGN.md` | Normative design contract |
 | `docs/SOURCES.md` | Source adapter contract |
+| `docs/prompts/0.5.1-data-layer-fixups.md` | the 0.5.1 brief, verbatim |
 | `AGENTS.md` | Agent/human contributor instructions |
 | `CHANGELOG.md` | Versioned changelog (append-only) |
 | `pubspec.yaml` | Pinned dependencies + version |

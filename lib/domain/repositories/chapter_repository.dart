@@ -1,6 +1,7 @@
 import '../entities/chapter.dart';
 import '../entities/chapter_progress.dart';
 import '../entities/reader_page.dart';
+import '../read_models/sync_result.dart';
 import '../value_objects/reading_progress.dart';
 
 /// Chapter lists, progress and resolved pages.
@@ -20,8 +21,9 @@ abstract interface class ChapterRepository {
   ///
   /// Existing ids are preserved so progress and bookmarks survive a refresh.
   /// Chapters that disappear upstream are not deleted; losing progress is worse
-  /// than keeping a stale row.
-  Future<void> upsertChapters(
+  /// than keeping a stale row. Returns how many chapters were inserted,
+  /// updated or left unchanged.
+  Future<SyncResult> upsertChapters(
     String mangaSourceId,
     List<ChapterDraft> chapters,
   );
@@ -34,18 +36,43 @@ abstract interface class ChapterRepository {
 
   /// Creates or updates progress, stamping `updatedAt` from the repository
   /// clock.
+  ///
+  /// Read state is sticky: once a chapter is read, a later write with
+  /// `isRead: false` cannot unread it. Use [setRead] to clear it deliberately.
+  /// The owning library card's `lastReadAt` is updated in the same
+  /// transaction, so home and updates ordering never lag behind progress.
   Future<void> saveProgress(
     String chapterId, {
     required bool isRead,
     required ReadingProgress progress,
   });
 
+  /// Marks a chapter read, or returns it to unread.
+  ///
+  /// Marking read keeps any existing page position. Marking unread deletes the
+  /// `chapter_state` row, which is how the schema represents "never opened".
+  Future<void> setRead(String chapterId, {required bool isRead});
+
   /// Resolved pages, ordered by index.
   Future<List<ReaderPage>> pagesFor(String chapterId);
 
   /// Replaces the page list for a chapter atomically.
   ///
-  /// Page URLs may expire; a re-resolve replaces the whole list rather than
-  /// patching entries.
+  /// Rows are merged by `pageIndex` instead of deleted and reinserted. When the
+  /// URL at an index is unchanged, stored `width`/`height`/`byteSize` survive
+  /// the re-resolve; when the URL changes, those dimensions belong to the old
+  /// image and are discarded. Page indexes absent from [pages] are removed.
   Future<void> replacePages(String chapterId, List<ReaderPage> pages);
+
+  /// Records measured dimensions for a page already resolved by [replacePages].
+  ///
+  /// Width and height must be positive; [byteSize], when supplied, must be too.
+  /// Throws `EntityNotFoundException` when the chapter/page pair does not exist.
+  Future<void> setPageDimensions(
+    String chapterId,
+    int pageIndex, {
+    required int width,
+    required int height,
+    int? byteSize,
+  });
 }

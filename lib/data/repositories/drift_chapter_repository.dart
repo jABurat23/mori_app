@@ -7,19 +7,23 @@ import '../../domain/entities/chapter.dart';
 import '../../domain/entities/chapter_progress.dart';
 import '../../domain/entities/reader_page.dart';
 import '../../domain/exceptions/entity_not_found_exception.dart';
+import '../../domain/read_models/sync_result.dart';
 import '../../domain/repositories/chapter_repository.dart';
 import '../../domain/value_objects/reading_progress.dart';
+import '../chapter_writer.dart';
 import '../mappers/chapter_mapper.dart';
 import '../mappers/chapter_progress_mapper.dart';
 import '../mappers/reader_page_mapper.dart';
 
 /// Drift-backed [ChapterRepository].
 final class DriftChapterRepository implements ChapterRepository {
-  DriftChapterRepository(this._db, {required this.ids, required this.clock});
+  DriftChapterRepository(this._db, {required this.ids, required this.clock})
+    : _writer = ChapterWriter(_db, ids: ids, clock: clock);
 
   final AppDatabase _db;
   final IdGenerator ids;
   final Clock clock;
+  final ChapterWriter _writer;
 
   @override
   Stream<List<Chapter>> watchChapters(String mangaSourceId) {
@@ -46,22 +50,11 @@ final class DriftChapterRepository implements ChapterRepository {
   ];
 
   @override
-  Future<void> upsertChapters(
+  Future<SyncResult> upsertChapters(
     String mangaSourceId,
     List<ChapterDraft> chapters,
-  ) async {
-    final seenKeys = <String>{};
-    for (final chapter in chapters) {
-      if (!seenKeys.add(chapter.sourceChapterKey)) {
-        throw ArgumentError.value(
-          chapter.sourceChapterKey,
-          'chapters',
-          'Duplicate source chapter key',
-        );
-      }
-    }
-
-    await _db.transaction(() async {
+  ) {
+    return _db.transaction(() async {
       final parent = await (_db.select(
         _db.mangaSources,
       )..where((t) => t.id.equals(mangaSourceId))).getSingleOrNull();
@@ -69,51 +62,7 @@ final class DriftChapterRepository implements ChapterRepository {
         throw EntityNotFoundException('manga source', mangaSourceId);
       }
 
-      final now = clock.now();
-      final existingRows = await (_db.select(
-        _db.chapters,
-      )..where((t) => t.mangaSourceId.equals(mangaSourceId))).get();
-      final existingByKey = <String, ChapterData>{
-        for (final row in existingRows) row.sourceChapterKey: row,
-      };
-
-      for (final draft in chapters) {
-        final existing = existingByKey[draft.sourceChapterKey];
-        if (existing == null) {
-          final chapter = Chapter(
-            id: ids.generate(),
-            mangaSourceId: mangaSourceId,
-            sourceChapterKey: draft.sourceChapterKey,
-            number: draft.number,
-            numberDisplay: draft.numberDisplay,
-            title: draft.title,
-            volume: draft.volume,
-            lang: draft.lang,
-            pageCount: draft.pageCount,
-            publishedAt: draft.publishedAt,
-            fetchedAt: now,
-          );
-          await _db.into(_db.chapters).insert(chapter.toCompanion());
-          continue;
-        }
-
-        await (_db.update(
-          _db.chapters,
-        )..where((t) => t.id.equals(existing.id))).write(
-          ChaptersCompanion(
-            number: Value(draft.number),
-            numberDisplay: Value(draft.numberDisplay),
-            title: Value(draft.title),
-            volume: Value(draft.volume),
-            lang: Value(draft.lang),
-            pageCount: Value(draft.pageCount),
-            publishedAt: Value(
-              draft.publishedAt?.toUtc().millisecondsSinceEpoch,
-            ),
-            fetchedAt: Value(now.millisecondsSinceEpoch),
-          ),
-        );
-      }
+      return _writer.write(mangaSourceId, chapters);
     });
   }
 
@@ -137,24 +86,63 @@ final class DriftChapterRepository implements ChapterRepository {
     String chapterId, {
     required bool isRead,
     required ReadingProgress progress,
-  }) async {
-    await _db.transaction(() async {
-      final chapter = await (_db.select(
-        _db.chapters,
-      )..where((t) => t.id.equals(chapterId))).getSingleOrNull();
-      if (chapter == null) {
-        throw EntityNotFoundException('chapter', chapterId);
-      }
+  }) {
+    return _db.transaction(() async {
+      final chapter = await _chapterOrThrow(chapterId);
+      final existing = await (_db.select(
+        _db.chapterState,
+      )..where((t) => t.chapterId.equals(chapterId))).getSingleOrNull();
 
+      final now = clock.now();
       final value = ChapterProgress(
         chapterId: chapterId,
-        isRead: isRead,
+        // Sticky: a debounced write racing a "mark read" cannot unread a
+        // chapter. Clearing read state is an explicit setRead(false).
+        isRead: isRead || (existing?.isRead ?? false),
         progress: progress,
-        updatedAt: clock.now(),
+        updatedAt: now,
       );
       await _db
           .into(_db.chapterState)
           .insertOnConflictUpdate(value.toCompanion());
+
+      await _touchLibrary(mangaSourceId: chapter.mangaSourceId, at: now);
+    });
+  }
+
+  @override
+  Future<void> setRead(String chapterId, {required bool isRead}) {
+    return _db.transaction(() async {
+      final chapter = await _chapterOrThrow(chapterId);
+
+      if (!isRead) {
+        await (_db.delete(
+          _db.chapterState,
+        )..where((t) => t.chapterId.equals(chapterId))).go();
+        return;
+      }
+
+      final existing = await (_db.select(
+        _db.chapterState,
+      )..where((t) => t.chapterId.equals(chapterId))).getSingleOrNull();
+
+      final now = clock.now();
+      final value = ChapterProgress(
+        chapterId: chapterId,
+        isRead: true,
+        progress: existing == null
+            ? const ReadingProgress.none()
+            : ReadingProgress(
+                pageIndex: existing.lastPageIndex,
+                fraction: existing.progressFraction,
+              ),
+        updatedAt: now,
+      );
+      await _db
+          .into(_db.chapterState)
+          .insertOnConflictUpdate(value.toCompanion());
+
+      await _touchLibrary(mangaSourceId: chapter.mangaSourceId, at: now);
     });
   }
 
@@ -168,7 +156,7 @@ final class DriftChapterRepository implements ChapterRepository {
   }
 
   @override
-  Future<void> replacePages(String chapterId, List<ReaderPage> pages) async {
+  Future<void> replacePages(String chapterId, List<ReaderPage> pages) {
     final seenIndexes = <int>{};
     for (final page in pages) {
       if (page.chapterId != chapterId) {
@@ -187,21 +175,123 @@ final class DriftChapterRepository implements ChapterRepository {
       }
     }
 
-    await _db.transaction(() async {
-      final chapter = await (_db.select(
-        _db.chapters,
-      )..where((t) => t.id.equals(chapterId))).getSingleOrNull();
-      if (chapter == null) {
-        throw EntityNotFoundException('chapter', chapterId);
+    return _db.transaction(() async {
+      await _chapterOrThrow(chapterId);
+
+      final existingRows = await (_db.select(
+        _db.pages,
+      )..where((t) => t.chapterId.equals(chapterId))).get();
+      final existingByIndex = <int, PageData>{
+        for (final row in existingRows) row.pageIndex: row,
+      };
+
+      if (seenIndexes.isEmpty) {
+        await (_db.delete(
+          _db.pages,
+        )..where((t) => t.chapterId.equals(chapterId))).go();
+        return;
       }
 
-      await (_db.delete(
-        _db.pages,
-      )..where((t) => t.chapterId.equals(chapterId))).go();
+      await (_db.delete(_db.pages)..where(
+            (t) =>
+                t.chapterId.equals(chapterId) &
+                t.pageIndex.isNotIn(seenIndexes),
+          ))
+          .go();
 
       for (final page in pages) {
-        await _db.into(_db.pages).insert(page.toCompanion());
+        final existing = existingByIndex[page.pageIndex];
+        final sameUrl = existing != null && existing.url == page.url;
+
+        final resolved = ReaderPage(
+          chapterId: chapterId,
+          pageIndex: page.pageIndex,
+          url: page.url,
+          headers: page.headers,
+          // Dimensions describe the image at the old URL. Keep them only when
+          // the URL is unchanged; a new image needs a fresh measurement.
+          width: page.width ?? (sameUrl ? existing.width : null),
+          height: page.height ?? (sameUrl ? existing.height : null),
+          byteSize: page.byteSize ?? (sameUrl ? existing.byteSize : null),
+          fetchedAt: page.fetchedAt ?? clock.now(),
+        );
+        await _db
+            .into(_db.pages)
+            .insertOnConflictUpdate(resolved.toCompanion());
       }
     });
+  }
+
+  @override
+  Future<void> setPageDimensions(
+    String chapterId,
+    int pageIndex, {
+    required int width,
+    required int height,
+    int? byteSize,
+  }) async {
+    if (width <= 0) {
+      throw ArgumentError.value(width, 'width', 'must be > 0');
+    }
+    if (height <= 0) {
+      throw ArgumentError.value(height, 'height', 'must be > 0');
+    }
+    if (byteSize != null && byteSize <= 0) {
+      throw ArgumentError.value(byteSize, 'byteSize', 'must be > 0');
+    }
+    if (pageIndex < 0) {
+      throw ArgumentError.value(pageIndex, 'pageIndex', 'must be >= 0');
+    }
+
+    final updated =
+        await (_db.update(_db.pages)..where(
+              (t) =>
+                  t.chapterId.equals(chapterId) & t.pageIndex.equals(pageIndex),
+            ))
+            .write(
+              PagesCompanion(
+                width: Value(width),
+                height: Value(height),
+                byteSize: byteSize == null
+                    ? const Value.absent()
+                    : Value(byteSize),
+              ),
+            );
+    if (updated == 0) {
+      throw EntityNotFoundException('page', '$chapterId:$pageIndex');
+    }
+  }
+
+  Future<ChapterData> _chapterOrThrow(String chapterId) async {
+    final chapter = await (_db.select(
+      _db.chapters,
+    )..where((t) => t.id.equals(chapterId))).getSingleOrNull();
+    if (chapter == null) {
+      throw EntityNotFoundException('chapter', chapterId);
+    }
+    return chapter;
+  }
+
+  /// Stamps the owning library card's `last_read_at` in the same transaction as
+  /// the progress row. A missing entry is fine: the title can be linked without
+  /// being on a shelf.
+  Future<void> _touchLibrary({
+    required String mangaSourceId,
+    required DateTime at,
+  }) async {
+    final source = await (_db.select(
+      _db.mangaSources,
+    )..where((t) => t.id.equals(mangaSourceId))).getSingleOrNull();
+    if (source == null) {
+      return;
+    }
+
+    await (_db.update(
+      _db.libraryEntries,
+    )..where((t) => t.mangaId.equals(source.mangaId))).write(
+      LibraryEntriesCompanion(
+        lastReadAt: Value(at.toUtc().millisecondsSinceEpoch),
+      ),
+    );
   }
 }

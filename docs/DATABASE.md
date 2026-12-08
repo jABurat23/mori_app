@@ -11,7 +11,8 @@ go; this file is the user's property. Treat every decision here as permanent.
 ## 1. Rules
 
 1. **MORI ids are UUIDv7 text.** Every row has a stable internal id. Remote ids are
-   never primary keys.
+   never primary keys. Ids are opaque keys: only the millisecond prefix orders them, so
+   two ids generated inside one millisecond have no defined relative order.
 2. **Remote data is snapshotted, not referenced.** Title, description, author, genres
    and cover are copied into `manga` when the user adds it. If the source dies, the
    library still renders.
@@ -118,6 +119,10 @@ CREATE TABLE sources (
 
 `enabled = 0` **never** cascades. It only hides the source from Browse.
 
+An install/update upserts metadata only: `display_name`, `version`, `kind`, `lang`,
+`config` and `updated_at`. It never rewrites `enabled` or `installed_at`, so updating an
+adapter cannot silently re-enable a source the user switched off.
+
 ### 3.3 `manga_sources` — one series, N source records
 
 ```sql
@@ -141,6 +146,10 @@ CREATE TABLE manga_sources (
 `chapters` hangs off `manga_sources`, not `manga`. One series on three sources has three
 different chapter lists, numbering schemes, and page counts; flattening them onto
 `manga` is unrecoverable.
+
+Every chapter write refreshes `chapter_count` (all rows, including chapters retained
+after disappearing upstream), `latest_chapter_number` (maximum parsed number) and
+`last_synced_at`. The counts describe what the library holds, not just the latest fetch.
 
 Deleting a `source` is restricted (`ON DELETE RESTRICT`) — sources are disabled
 (`enabled = 0`) or marked unavailable, never deleted. This enforces rule 3: removing a
@@ -192,6 +201,11 @@ A source that reorders pages must bump `chapters.fetched_at`, which invalidates 
 only while `fetched_at` is recent. On 401/403/expiry the reader asks the repository to
 re-resolve — the reader never imports a source.
 
+A re-resolve merges by `(chapter_id, page_index)` rather than deleting the list. When the
+URL at an index is unchanged, the stored `width`/`height`/`byte_size` survive; when the
+URL changes, those values describe the old image and are cleared. `setPageDimensions`
+records a measurement after the image loads and rejects non-positive values.
+
 ### 3.6 `library_entries` — one per manga, not per source
 
 ```sql
@@ -213,6 +227,10 @@ CREATE TABLE library_entries (
 series on two sources has one library card. This is the schema expression of rule 3 in
 `SOURCES.md`.
 
+`last_read_at` is written in the same transaction as chapter progress, resolved through
+`chapters` → `manga_sources` → `manga`. There is no separate `recordRead` call that can
+lag behind or be forgotten.
+
 ### 3.7 `chapter_state` — progress and read status
 
 ```sql
@@ -232,6 +250,9 @@ CREATE TABLE chapter_state (
   `(page_index, fraction)`, which survives window resizes.
 - `is_read` is set when the reader reaches the last page or the user marks the chapter
   read. "In progress" = row exists, `is_read = 0`, `progress > 0`. No row = unread.
+- Read state is **sticky**: progress writes OR the new flag with the stored one, so a
+  debounced write racing a "mark read" cannot unread the chapter. `setRead(false)`
+  deletes the row, which is the only way back to unread.
 - Writes are debounced (~500ms) and flushed on chapter close and on window close.
 
 ### 3.8 History is a view, not a table
@@ -319,6 +340,62 @@ CREATE TABLE app_meta (
 
 Keys: `install_id`, `first_run_at`, `last_backup_at`,
 `last_update_check_at`.
+
+### 3.13 Repository (DAO) rules
+
+The repository layer (`lib/data/repositories/`) is the only writer. These are invariants,
+not suggestions; the tests under `test/data/repositories/` assert them.
+
+1. **One transaction per user action.** `add`, `linkSource`, `upsertChapters`,
+   `saveProgress`, `setRead`, `replacePages` and `merge` each open one transaction.
+   Partial rows are never observable. The shared chapter writer runs inside the caller's
+   transaction, so the title, source record, chapters, stats and library entry commit or
+   roll back together.
+2. **Source metadata upserts never touch `enabled` or `installed_at`.** Reinstalling or
+   updating an adapter rewrites `display_name`, `version`, `kind`, `lang`, `config` and
+   `updated_at` only. A source the user disabled stays disabled and the original install
+   time survives. `ensureBuiltinSources()` is therefore safe at every startup.
+3. **Chapter writes go through one helper** (`lib/data/chapter_writer.dart`). It upserts
+   by `(manga_source_id, source_chapter_key)`, keeps the existing id, rejects duplicate
+   keys before writing, never deletes chapters missing from the incoming list, and
+   refreshes `chapter_count`, `latest_chapter_number` and `last_synced_at` afterwards.
+   `add`, `linkSource` and `upsertChapters` all call it, so they cannot diverge.
+4. **Read state is sticky.** `saveProgress` ORs `is_read` with the stored value, so a
+   debounced write cannot unread a chapter. `setRead(false)` is the only way to clear it
+   and deletes the `chapter_state` row. `saveProgress` and `setRead(true)` stamp the
+   owning `library_entries.last_read_at` in the same transaction (chapter → manga_source
+   → manga); `recordRead` does not exist.
+5. **Page re-resolves merge by index.** `replacePages` upserts by
+   `(chapter_id, page_index)` and removes indexes no longer present. If the URL at an
+   index is unchanged, stored `width`/`height`/`byte_size` survive; if the URL changes,
+   the dimensions describe the old image and are cleared. `setPageDimensions` validates
+   positive values and throws for a missing page.
+6. **Linking is idempotent and conflict-aware.** `linkSource` returns the existing
+   `manga_sources` row when the same `(manga_id, source_id, source_manga_key)` is already
+   linked. A key owned by another title throws `LibraryEntryExistsException` carrying
+   that title's id. It never creates a second library card.
+7. **Duplicate detection is title-only.** `findDuplicateGroups` groups on
+   `normalizeTitle` (case, punctuation and whitespace folded) and reports
+   `authorsDiffer` instead of hiding a match. `merge` moves source records, unions alt
+   titles (plus the duplicate's own title when it differs), and leaves the kept title's
+   other metadata alone. Library entries combine as favourite OR, kept notes followed by
+   the duplicate's after a blank line when different, earliest `added_at`, latest
+   `last_read_at`, and the kept card's shelf and `sort_order`.
+8. **File cleanup is best effort and reference-checked.** Removing a title or merging a
+   duplicate deletes a local cover only after the database write commits and only when no
+   other title references that path. A missing, locked or permission-denied file is
+   ignored; it never fails the database operation.
+9. **Ids are assigned by the repository.** `IdGenerator` and `Clock` are injected; no
+   repository calls `DateTime.now()` or generates an id inline. A test generator that
+   repeats an id must roll the whole transaction back, including `manga_fts`.
+10. **Deletes cascade, and the UI must confirm.** `remove` deletes the `manga` row and
+   cascades through `manga_sources`, `chapters`, `pages`, `chapter_state`, `bookmarks` and
+   `library_entries`. `unlinkSource` and `deleteManga` are the same kind of hard cascade.
+   Progress and bookmarks are not recoverable, so every such action needs explicit user
+   confirmation before the call is made.
+11. **Search input is never passed to `MATCH` raw.** `manga_fts` exists but no repository
+   exposes search yet; when it lands, every user string must be escaped for FTS5 `MATCH`
+   first. Still to be implemented — do not ship an unescaped query.
 
 ---
 
@@ -520,8 +597,13 @@ Restore rules:
 
 ## 9. Open items
 
-- [ ] UUIDv7 generator: package vs. hand-rolled (needs monotonicity test)
-- [ ] Merge flow when the same title exists from two sources
+- [x] UUIDv7 generator: `uuid` 4.6.0 behind `UuidV7Generator`. Ids are time-prefixed
+      (milliseconds) and **not** monotonic within one millisecond; never rely on id order
+      for sequence, use `created_at`. A test generates 100,000 canonical ids within one
+      millisecond (all unique, version nibble 7, valid variant) and asserts strict string
+      ordering when the clock advances 1 ms per id.
+- [x] Merge flow when the same title exists from two sources. Grouping is title-only and
+      reports `authorsDiffer`; the merge policy is documented in §3.13.
 - [ ] Cover thumbnail sizes to generate (grid 240px, details 480px, list 64px)
 - [ ] Cache size cap UX (target default 2GB, user-adjustable)
 - [ ] Whether `pages` rows should be pruned on chapter close (probably not — dims are the point)

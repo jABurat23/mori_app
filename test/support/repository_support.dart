@@ -36,6 +36,20 @@ final class SequentialIdGenerator implements IdGenerator {
   }
 }
 
+/// Returns the same id every time.
+///
+/// A multi-row write that assigns ids will collide on the second row, which is
+/// exactly what the atomicity tests need: the failure happens mid-transaction,
+/// after earlier rows have already been written.
+final class RepeatingIdGenerator implements IdGenerator {
+  const RepeatingIdGenerator(this.id);
+
+  final String id;
+
+  @override
+  String generate() => id;
+}
+
 Source testSource({
   String id = 'local',
   String displayName = 'Local Files',

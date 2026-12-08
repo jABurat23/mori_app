@@ -33,6 +33,19 @@ extension SourceEntityMapper on Source {
     installedAt: Value(epochMillisFromDateTime(installedAt)),
     updatedAt: Value(epochMillisFromDateTime(updatedAt)),
   );
+
+  /// The columns an install/update may rewrite.
+  ///
+  /// `enabled` and `installedAt` are deliberately absent: an adapter update must
+  /// not switch a disabled source back on or pretend it was just installed.
+  SourcesCompanion toMetadataCompanion() => SourcesCompanion(
+    displayName: Value(displayName),
+    version: Value(version),
+    kind: Value(kind.storageValue),
+    lang: Value(lang),
+    config: Value(jsonEncode(config)),
+    updatedAt: Value(epochMillisFromDateTime(updatedAt)),
+  );
 }
 
 Map<String, Object?> _decodeConfig(String raw) {

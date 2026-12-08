@@ -1,4 +1,6 @@
 import '../commands/library_addition.dart';
+import '../commands/source_link_addition.dart';
+import '../entities/manga_source.dart';
 import '../enums/library_status.dart';
 import '../read_models/library_item.dart';
 
@@ -25,6 +27,15 @@ abstract interface class LibraryRepository {
   /// belongs to a title.
   Future<LibraryItem> add(LibraryAddition addition);
 
+  /// Attaches another source to an existing title and syncs its chapters.
+  ///
+  /// Idempotent for the same `(mangaId, sourceId, sourceMangaKey)`: it refreshes
+  /// the link's `sourceUrl`/`sourceTitle`, re-runs the chapter sync and returns
+  /// the same record, never creating a second one. Throws
+  /// [LibraryEntryExistsException] when the source record already belongs to a
+  /// different title.
+  Future<MangaSource> linkSource(SourceLinkAddition addition);
+
   /// Changes the shelf. Throws `EntityNotFoundException` when absent.
   Future<void> updateStatus(String mangaId, LibraryStatus status);
 
@@ -37,10 +48,11 @@ abstract interface class LibraryRepository {
   /// Sets or clears the private note.
   Future<void> setNotes(String mangaId, String? notes);
 
-  /// Records that the title was opened, for Home and Updates ordering.
-  Future<void> recordRead(String mangaId, DateTime at);
-
   /// Removes the title and, by cascade, its source records, chapters, progress
   /// and bookmarks. Idempotent.
+  ///
+  /// The title's local cover file is deleted afterwards when no other title
+  /// references it. File deletion is best effort: a missing or locked file never
+  /// makes the database write fail.
   Future<void> remove(String mangaId);
 }

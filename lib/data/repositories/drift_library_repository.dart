@@ -4,7 +4,7 @@ import '../../core/database/app_database.dart';
 import '../../core/utilities/clock.dart';
 import '../../core/utilities/id_generator.dart';
 import '../../domain/commands/library_addition.dart';
-import '../../domain/entities/chapter.dart';
+import '../../domain/commands/source_link_addition.dart';
 import '../../domain/entities/library_entry.dart';
 import '../../domain/entities/manga.dart';
 import '../../domain/entities/manga_source.dart';
@@ -13,18 +13,21 @@ import '../../domain/exceptions/entity_not_found_exception.dart';
 import '../../domain/exceptions/library_entry_exists_exception.dart';
 import '../../domain/read_models/library_item.dart';
 import '../../domain/repositories/library_repository.dart';
-import '../mappers/chapter_mapper.dart';
+import '../chapter_writer.dart';
+import '../cover_files.dart';
 import '../mappers/library_mapper.dart';
 import '../mappers/manga_mapper.dart';
 import '../mappers/manga_source_mapper.dart';
 
 /// Drift-backed [LibraryRepository].
 final class DriftLibraryRepository implements LibraryRepository {
-  DriftLibraryRepository(this._db, {required this.ids, required this.clock});
+  DriftLibraryRepository(this._db, {required this.ids, required this.clock})
+    : _writer = ChapterWriter(_db, ids: ids, clock: clock);
 
   final AppDatabase _db;
   final IdGenerator ids;
   final Clock clock;
+  final ChapterWriter _writer;
 
   @override
   Stream<List<LibraryItem>> watchLibrary({
@@ -77,17 +80,6 @@ final class DriftLibraryRepository implements LibraryRepository {
         throw EntityNotFoundException('source', addition.sourceId);
       }
 
-      final seenKeys = <String>{};
-      for (final chapter in addition.chapters) {
-        if (!seenKeys.add(chapter.sourceChapterKey)) {
-          throw ArgumentError.value(
-            chapter.sourceChapterKey,
-            'chapters',
-            'Duplicate source chapter key',
-          );
-        }
-      }
-
       final mangaId = ids.generate();
       final mangaSourceId = ids.generate();
 
@@ -130,26 +122,88 @@ final class DriftLibraryRepository implements LibraryRepository {
       await _db.into(_db.manga).insert(manga.toCompanion());
       await _db.into(_db.mangaSources).insert(mangaSource.toCompanion());
 
-      for (final draft in addition.chapters) {
-        final chapter = Chapter(
-          id: ids.generate(),
-          mangaSourceId: mangaSourceId,
-          sourceChapterKey: draft.sourceChapterKey,
-          number: draft.number,
-          numberDisplay: draft.numberDisplay,
-          title: draft.title,
-          volume: draft.volume,
-          lang: draft.lang,
-          pageCount: draft.pageCount,
-          publishedAt: draft.publishedAt,
-          fetchedAt: now,
-        );
-        await _db.into(_db.chapters).insert(chapter.toCompanion());
-      }
+      // Shared with linkSource and upsertChapters. It also validates duplicate
+      // chapter keys and refreshes chapter_count/latest_chapter_number.
+      await _writer.write(mangaSourceId, addition.chapters);
 
       await _db.into(_db.libraryEntries).insert(entry.toCompanion());
 
       return LibraryItem(manga: manga, entry: entry);
+    });
+  }
+
+  @override
+  Future<MangaSource> linkSource(SourceLinkAddition addition) {
+    if (addition.sourceMangaKey.trim().isEmpty) {
+      throw ArgumentError.value(
+        addition.sourceMangaKey,
+        'sourceMangaKey',
+        'must not be empty',
+      );
+    }
+
+    return _db.transaction(() async {
+      final manga = await (_db.select(
+        _db.manga,
+      )..where((t) => t.id.equals(addition.mangaId))).getSingleOrNull();
+      if (manga == null) {
+        throw EntityNotFoundException('manga', addition.mangaId);
+      }
+
+      final source = await (_db.select(
+        _db.sources,
+      )..where((t) => t.id.equals(addition.sourceId))).getSingleOrNull();
+      if (source == null) {
+        throw EntityNotFoundException('source', addition.sourceId);
+      }
+
+      final existing =
+          await (_db.select(_db.mangaSources)..where(
+                (t) =>
+                    t.sourceId.equals(addition.sourceId) &
+                    t.sourceMangaKey.equals(addition.sourceMangaKey),
+              ))
+              .getSingleOrNull();
+      if (existing != null) {
+        if (existing.mangaId != addition.mangaId) {
+          throw LibraryEntryExistsException(existing.mangaId);
+        }
+        // Same title and key: linking twice is idempotent. Refresh the link's
+        // own metadata and re-run the shared chapter writer so a re-link can
+        // also repair a partially fetched chapter list. It never creates a
+        // second source record.
+        await (_db.update(
+          _db.mangaSources,
+        )..where((t) => t.id.equals(existing.id))).write(
+          MangaSourcesCompanion(
+            sourceUrl: Value(addition.sourceUrl),
+            sourceTitle: Value(addition.sourceTitle),
+          ),
+        );
+        await _writer.write(existing.id, addition.chapters);
+
+        return (await (_db.select(
+          _db.mangaSources,
+        )..where((t) => t.id.equals(existing.id))).getSingle()).toEntity();
+      }
+
+      final now = clock.now();
+      final mangaSource = MangaSource(
+        id: ids.generate(),
+        mangaId: addition.mangaId,
+        sourceId: addition.sourceId,
+        sourceMangaKey: addition.sourceMangaKey,
+        sourceUrl: addition.sourceUrl,
+        sourceTitle: addition.sourceTitle,
+        lastSyncedAt: now,
+      );
+
+      await _db.into(_db.mangaSources).insert(mangaSource.toCompanion());
+      await _writer.write(mangaSource.id, addition.chapters);
+
+      return (await (_db.select(
+        _db.mangaSources,
+      )..where((t) => t.id.equals(mangaSource.id))).getSingle()).toEntity();
     });
   }
 
@@ -178,16 +232,20 @@ final class DriftLibraryRepository implements LibraryRepository {
       _writeEntry(mangaId, LibraryEntriesCompanion(notes: Value(notes)));
 
   @override
-  Future<void> recordRead(String mangaId, DateTime at) => _writeEntry(
-    mangaId,
-    LibraryEntriesCompanion(
-      lastReadAt: Value(at.toUtc().millisecondsSinceEpoch),
-    ),
-  );
-
-  @override
   Future<void> remove(String mangaId) async {
-    await (_db.delete(_db.manga)..where((t) => t.id.equals(mangaId))).go();
+    final coverPath = await _db.transaction(() async {
+      final row = await (_db.select(
+        _db.manga,
+      )..where((t) => t.id.equals(mangaId))).getSingleOrNull();
+      if (row == null) {
+        return null;
+      }
+
+      await (_db.delete(_db.manga)..where((t) => t.id.equals(mangaId))).go();
+      return row.coverPath;
+    });
+
+    await deleteCoverFileIfUnreferenced(_db, coverPath);
   }
 
   JoinedSelectStatement<HasResultSet, dynamic> _baseQuery() =>

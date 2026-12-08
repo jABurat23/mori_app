@@ -18,7 +18,7 @@ void main() {
   setUp(() {
     db = createTestDatabase();
     clock = FixedClock(DateTime.utc(2026, 12, 7, 9, 30));
-    sources = DriftSourceRepository(db);
+    sources = DriftSourceRepository(db, clock: clock);
   });
 
   tearDown(() async {
@@ -66,6 +66,64 @@ void main() {
       final all = await db.select(db.sources).get();
       expect(all, hasLength(1));
       expect(all.single.displayName, 'Renamed');
+    });
+
+    test('upsert does not resurrect or re-enable a disabled source', () async {
+      await sources.upsert(testSource());
+      await sources.setEnabled('local', enabled: false);
+
+      clock.advance(const Duration(hours: 1));
+      await sources.upsert(
+        Source(
+          id: 'local',
+          displayName: 'Renamed',
+          version: '2.0.0',
+          kind: SourceKind.local,
+          config: const <String, Object?>{'token': 'abc'},
+          installedAt: DateTime.utc(2027),
+          updatedAt: clock.now(),
+        ),
+      );
+
+      final found = await sources.find('local');
+      expect(found?.displayName, 'Renamed');
+      expect(found?.version, '2.0.0');
+      expect(found?.config['token'], 'abc');
+      expect(found?.enabled, isFalse);
+      expect(found?.installedAt, DateTime.utc(2026));
+      expect(found?.updatedAt, clock.now());
+    });
+
+    test('ensureBuiltinSources installs local and mangadex once', () async {
+      await sources.ensureBuiltinSources();
+
+      final first = await db.select(db.sources).get();
+      expect(first.map((row) => row.id).toSet(), <String>{'local', 'mangadex'});
+      expect(first.every((row) => row.lang == 'all'), isTrue);
+      expect(first.every((row) => row.enabled), isTrue);
+      final installedAt = <String, int>{
+        for (final row in first) row.id: row.installedAt,
+      };
+
+      clock.advance(const Duration(days: 1));
+      await sources.ensureBuiltinSources();
+
+      final second = await db.select(db.sources).get();
+      expect(second, hasLength(2));
+      for (final row in second) {
+        expect(row.installedAt, installedAt[row.id]);
+      }
+    });
+
+    test('ensureBuiltinSources leaves a disabled mangadex disabled', () async {
+      await sources.ensureBuiltinSources();
+      await sources.setEnabled('mangadex', enabled: false);
+
+      clock.advance(const Duration(days: 1));
+      await sources.ensureBuiltinSources();
+
+      expect((await sources.find('mangadex'))?.enabled, isFalse);
+      expect((await sources.find('local'))?.enabled, isTrue);
     });
 
     test('watchInstalled sorts by display name', () async {

@@ -1,13 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mori/core/database/app_database.dart';
+import 'package:mori/data/repositories/drift_chapter_repository.dart';
 import 'package:mori/data/repositories/drift_library_repository.dart';
 import 'package:mori/data/repositories/drift_source_repository.dart';
 import 'package:mori/domain/commands/library_addition.dart';
+import 'package:mori/domain/commands/source_link_addition.dart';
 import 'package:mori/domain/entities/chapter.dart';
 import 'package:mori/domain/enums/library_status.dart';
 import 'package:mori/domain/enums/manga_status.dart';
+import 'package:mori/domain/enums/source_kind.dart';
 import 'package:mori/domain/exceptions/entity_not_found_exception.dart';
 import 'package:mori/domain/exceptions/library_entry_exists_exception.dart';
+import 'package:mori/domain/value_objects/reading_progress.dart';
+import 'package:path/path.dart' as p;
 
 import '../../support/repository_support.dart';
 
@@ -16,6 +23,7 @@ LibraryAddition _addition({
   String sourceId = 'local',
   String key = 'solo-leveling',
   String? author = 'Chugong',
+  String? coverPath = '/covers/solo.webp',
   List<ChapterDraft> chapters = const <ChapterDraft>[],
 }) => LibraryAddition(
   title: title,
@@ -26,7 +34,7 @@ LibraryAddition _addition({
   genres: const <String>['Action', 'Fantasy'],
   mangaStatus: MangaStatus.ongoing,
   year: 2018,
-  coverPath: '/covers/solo.webp',
+  coverPath: coverPath,
   sourceUrl: 'https://example.test/solo',
   sourceTitle: 'Solo Leveling (source title)',
   chapters: chapters,
@@ -37,6 +45,7 @@ void main() {
   late FixedClock clock;
   late DriftLibraryRepository library;
   late DriftSourceRepository sources;
+  late DriftChapterRepository chapters;
 
   setUp(() async {
     db = createTestDatabase();
@@ -46,7 +55,12 @@ void main() {
       ids: SequentialIdGenerator(),
       clock: clock,
     );
-    sources = DriftSourceRepository(db);
+    chapters = DriftChapterRepository(
+      db,
+      ids: SequentialIdGenerator(prefix: 'chapter'),
+      clock: clock,
+    );
+    sources = DriftSourceRepository(db, clock: clock);
     await sources.upsert(testSource());
   });
 
@@ -161,6 +175,201 @@ void main() {
     });
   });
 
+  group('linkSource', () {
+    test('attaches a second source without a second library card', () async {
+      await sources.upsert(
+        testSource(
+          id: 'mangadex',
+          displayName: 'MangaDex',
+          kind: SourceKind.builtin,
+        ),
+      );
+      final item = await library.add(_addition(key: 'solo-local'));
+
+      final linked = await library.linkSource(
+        SourceLinkAddition(
+          mangaId: item.manga.id,
+          sourceId: 'mangadex',
+          sourceMangaKey: 'solo-md',
+          sourceUrl: 'https://mangadex.test/solo',
+          sourceTitle: 'Solo Leveling',
+          chapters: const <ChapterDraft>[
+            ChapterDraft(sourceChapterKey: 'm1', numberDisplay: '1'),
+            ChapterDraft(sourceChapterKey: 'm2', numberDisplay: '2'),
+          ],
+        ),
+      );
+
+      expect(linked.mangaId, item.manga.id);
+      expect(linked.sourceId, 'mangadex');
+      expect(linked.chapterCount, 2);
+      expect(linked.lastSyncedAt, clock.now());
+      expect(await db.select(db.libraryEntries).get(), hasLength(1));
+      expect(await db.select(db.manga).get(), hasLength(1));
+
+      final links = await db.select(db.mangaSources).get();
+      expect(links, hasLength(2));
+      expect(links.every((row) => row.mangaId == item.manga.id), isTrue);
+      expect(await db.select(db.chapters).get(), hasLength(2));
+    });
+
+    test('linking the same source twice is idempotent', () async {
+      await sources.upsert(
+        testSource(
+          id: 'mangadex',
+          displayName: 'MangaDex',
+          kind: SourceKind.builtin,
+        ),
+      );
+      final item = await library.add(_addition(key: 'solo-local'));
+      final addition = SourceLinkAddition(
+        mangaId: item.manga.id,
+        sourceId: 'mangadex',
+        sourceMangaKey: 'solo-md',
+        chapters: const <ChapterDraft>[
+          ChapterDraft(sourceChapterKey: 'm1', numberDisplay: '1'),
+        ],
+      );
+
+      final first = await library.linkSource(addition);
+      clock.advance(const Duration(hours: 1));
+      final second = await library.linkSource(
+        SourceLinkAddition(
+          mangaId: item.manga.id,
+          sourceId: 'mangadex',
+          sourceMangaKey: 'solo-md',
+          sourceUrl: 'https://mangadex.test/solo?v=2',
+          sourceTitle: 'Solo Leveling (renamed)',
+          chapters: const <ChapterDraft>[
+            ChapterDraft(sourceChapterKey: 'm1', numberDisplay: '1'),
+            ChapterDraft(sourceChapterKey: 'm2', numberDisplay: '2'),
+          ],
+        ),
+      );
+
+      expect(second.id, first.id);
+      expect(second.chapterCount, 2);
+      expect(second.lastSyncedAt, clock.now());
+      expect(second.sourceUrl, 'https://mangadex.test/solo?v=2');
+      expect(second.sourceTitle, 'Solo Leveling (renamed)');
+      expect(
+        await (db.select(
+          db.mangaSources,
+        )..where((t) => t.sourceId.equals('mangadex'))).get(),
+        hasLength(1),
+      );
+      expect(await db.select(db.chapters).get(), hasLength(2));
+    });
+
+    test('refuses a source key owned by a different title', () async {
+      await sources.upsert(
+        testSource(
+          id: 'mangadex',
+          displayName: 'MangaDex',
+          kind: SourceKind.builtin,
+        ),
+      );
+      final first = await library.add(_addition(title: 'First', key: 'a'));
+      final other = await library.add(_addition(title: 'Other', key: 'b'));
+      await library.linkSource(
+        SourceLinkAddition(
+          mangaId: first.manga.id,
+          sourceId: 'mangadex',
+          sourceMangaKey: 'solo-md',
+        ),
+      );
+
+      await expectLater(
+        library.linkSource(
+          SourceLinkAddition(
+            mangaId: other.manga.id,
+            sourceId: 'mangadex',
+            sourceMangaKey: 'solo-md',
+          ),
+        ),
+        throwsA(
+          isA<LibraryEntryExistsException>().having(
+            (exception) => exception.mangaId,
+            'mangaId',
+            first.manga.id,
+          ),
+        ),
+      );
+
+      expect(await db.select(db.mangaSources).get(), hasLength(3));
+    });
+
+    test('throws for unknown titles, sources and an empty key', () async {
+      final item = await library.add(_addition());
+
+      await expectLater(
+        library.linkSource(
+          SourceLinkAddition(
+            mangaId: 'missing',
+            sourceId: 'local',
+            sourceMangaKey: 'x',
+          ),
+        ),
+        throwsA(isA<EntityNotFoundException>()),
+      );
+      await expectLater(
+        library.linkSource(
+          SourceLinkAddition(
+            mangaId: item.manga.id,
+            sourceId: 'missing',
+            sourceMangaKey: 'x',
+          ),
+        ),
+        throwsA(isA<EntityNotFoundException>()),
+      );
+      expect(
+        () => library.linkSource(
+          SourceLinkAddition(
+            mangaId: item.manga.id,
+            sourceId: 'local',
+            sourceMangaKey: '   ',
+          ),
+        ),
+        throwsA(isA<ArgumentError>()),
+      );
+    });
+
+    test('rolls back the link when a chapter write fails', () async {
+      final item = await library.add(
+        _addition(
+          key: 'solo-local',
+          chapters: const <ChapterDraft>[
+            ChapterDraft(sourceChapterKey: 'c1', numberDisplay: '1'),
+          ],
+        ),
+      );
+      final existingChapterId = (await db.select(db.chapters).getSingle()).id;
+      final failing = DriftLibraryRepository(
+        db,
+        ids: RepeatingIdGenerator(existingChapterId),
+        clock: clock,
+      );
+
+      await expectLater(
+        failing.linkSource(
+          SourceLinkAddition(
+            mangaId: item.manga.id,
+            sourceId: 'local',
+            sourceMangaKey: 'solo-second',
+            chapters: const <ChapterDraft>[
+              ChapterDraft(sourceChapterKey: 's1', numberDisplay: '1'),
+            ],
+          ),
+        ),
+        throwsA(anything),
+      );
+
+      expect(await db.select(db.mangaSources).get(), hasLength(1));
+      expect(await db.select(db.chapters).get(), hasLength(1));
+      expect(await db.select(db.libraryEntries).get(), hasLength(1));
+    });
+  });
+
   group('reads', () {
     test('find returns the joined card or null', () async {
       final item = await library.add(_addition());
@@ -199,13 +408,30 @@ void main() {
       expect(all.first.manga.id, second.manga.id);
     });
 
-    test('watchLibrary puts the most recently read title first', () async {
-      final first = await library.add(_addition(title: 'First', key: 'a'));
+    test('progress stamps lastReadAt and reorders the library', () async {
+      final first = await library.add(
+        _addition(
+          title: 'First',
+          key: 'a',
+          chapters: const <ChapterDraft>[
+            ChapterDraft(sourceChapterKey: 'c1', numberDisplay: '1'),
+          ],
+        ),
+      );
       clock.advance(const Duration(minutes: 1));
       final second = await library.add(_addition(title: 'Second', key: 'b'));
 
+      final firstSource = await (db.select(
+        db.mangaSources,
+      )..where((t) => t.mangaId.equals(first.manga.id))).getSingle();
+      final firstChapter = (await chapters.chaptersFor(firstSource.id)).single;
+
       clock.advance(const Duration(minutes: 10));
-      await library.recordRead(first.manga.id, clock.now());
+      await chapters.saveProgress(
+        firstChapter.id,
+        isRead: false,
+        progress: ReadingProgress(pageIndex: 2, fraction: 0.2),
+      );
 
       final all = await library.watchLibrary().first;
       expect(all.map((item) => item.manga.id), <String>[
@@ -274,6 +500,65 @@ void main() {
 
     test('is idempotent', () async {
       await library.remove('missing');
+    });
+  });
+
+  group('cover cleanup', () {
+    test('remove deletes the cover when no title references it', () async {
+      final directory = await Directory.systemTemp.createTemp('mori_covers_');
+      addTearDown(() async {
+        if (await directory.exists()) {
+          await directory.delete(recursive: true);
+        }
+      });
+      final cover = File(p.join(directory.path, 'solo.webp'))
+        ..writeAsBytesSync(<int>[1, 2, 3]);
+
+      final item = await library.add(_addition(coverPath: cover.path));
+      expect(await cover.exists(), isTrue);
+
+      await library.remove(item.manga.id);
+
+      expect(await cover.exists(), isFalse);
+    });
+
+    test('remove keeps a cover shared with another title', () async {
+      final directory = await Directory.systemTemp.createTemp('mori_covers_');
+      addTearDown(() async {
+        if (await directory.exists()) {
+          await directory.delete(recursive: true);
+        }
+      });
+      final cover = File(p.join(directory.path, 'shared.webp'))
+        ..writeAsBytesSync(<int>[1, 2, 3]);
+
+      final first = await library.add(
+        _addition(title: 'First', key: 'a', coverPath: cover.path),
+      );
+      final second = await library.add(
+        _addition(title: 'Second', key: 'b', coverPath: cover.path),
+      );
+
+      await library.remove(first.manga.id);
+      expect(await cover.exists(), isTrue);
+
+      await library.remove(second.manga.id);
+      expect(await cover.exists(), isFalse);
+    });
+
+    test('remove ignores a missing cover file', () async {
+      final directory = await Directory.systemTemp.createTemp('mori_covers_');
+      addTearDown(() async {
+        if (await directory.exists()) {
+          await directory.delete(recursive: true);
+        }
+      });
+      final missing = File(p.join(directory.path, 'gone.webp'));
+
+      final item = await library.add(_addition(coverPath: missing.path));
+      await library.remove(item.manga.id);
+
+      expect(await library.find(item.manga.id), isNull);
     });
   });
 }

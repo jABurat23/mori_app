@@ -1,4 +1,42 @@
 ---
+## [0.5.1] - 2026-12-08
+
+### Added
+- **Built-in sources and source linking**: `ensureBuiltinSources` installs Local Files
+  and MangaDex once, and `linkSource` attaches another source to an existing title
+  without creating a second library card.
+- **Chapter sync results**: a refresh reports how many chapters were inserted, updated
+  or unchanged, and every write refreshes `chapter_count`, `latest_chapter_number` and
+  `last_synced_at` on the source record.
+- **Read-state controls**: `setRead` marks a chapter read or returns it to unread by
+  deleting its progress row; `setPageDimensions` records an image measurement after
+  layout without resolving the page list again.
+- **Duplicate-group detail**: groups report whether their authors disagree, so the merge
+  screen can warn before combining titles that only share a normalised name.
+
+### Changed
+- **Updating a source no longer re-enables it**: reinstalling an adapter refreshes its
+  name, version, language and config but keeps `enabled` and `installed_at`.
+- **Progress stamps the library card**: `last_read_at` is written in the same transaction
+  as chapter progress, so Home and Updates ordering cannot lag behind the reader.
+  `recordRead` is gone.
+- **Chapter refreshes are sticky and lossless**: a chapter marked read stays read when a
+  later progress write says unread, and chapters that disappear upstream are still kept
+  with their progress and bookmarks.
+- **Page re-resolves merge by index**: measured dimensions survive when the URL is
+  unchanged and are discarded when the image changes.
+- **Merging duplicates keeps more data**: library entries are combined (favourite,
+  notes and reading history all survive) and the duplicate's title joins the alternative
+  names, while the kept title's own metadata and shelf are left alone.
+- **Removing a title deletes its local cover** once no other title references it.
+
+### Fixed
+- Adding, linking and refreshing chapters now share one sync implementation, so their
+  no-delete and id-preserving rules cannot drift apart.
+- Duplicate detection no longer misses titles that differ only by case, spacing or
+  punctuation.
+- Multi-row writes are covered by rollback tests, including the full-text index.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added
