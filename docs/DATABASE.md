@@ -347,10 +347,10 @@ The repository layer (`lib/data/repositories/`) is the only writer. These are in
 not suggestions; the tests under `test/data/repositories/` assert them.
 
 1. **One transaction per user action.** `add`, `linkSource`, `upsertChapters`,
-   `saveProgress`, `setRead`, `replacePages` and `merge` each open one transaction.
-   Partial rows are never observable. The shared chapter writer runs inside the caller's
-   transaction, so the title, source record, chapters, stats and library entry commit or
-   roll back together.
+   `saveProgress`, `setRead`, `replacePages`, `unlinkSource`, `reorder`, `merge` and
+   `ensureBuiltinSources` each open one transaction. Partial rows are never observable.
+   The shared chapter writer runs inside the caller's transaction, so the title, source
+   record, chapters, stats and library entry commit or roll back together.
 2. **Source metadata upserts never touch `enabled` or `installed_at`.** Reinstalling or
    updating an adapter rewrites `display_name`, `version`, `kind`, `lang`, `config` and
    `updated_at` only. A source the user disabled stays disabled and the original install
@@ -359,7 +359,9 @@ not suggestions; the tests under `test/data/repositories/` assert them.
    by `(manga_source_id, source_chapter_key)`, keeps the existing id, rejects duplicate
    keys before writing, never deletes chapters missing from the incoming list, and
    refreshes `chapter_count`, `latest_chapter_number` and `last_synced_at` afterwards.
-   `add`, `linkSource` and `upsertChapters` all call it, so they cannot diverge.
+   Existing rows whose metadata already matches the source are skipped and counted as
+   unchanged, and a successful sync resets the link's `status` to `'ok'`. `add`,
+   `linkSource` and `upsertChapters` all call it, so they cannot diverge.
 4. **Read state is sticky.** `saveProgress` ORs `is_read` with the stored value, so a
    debounced write cannot unread a chapter. `setRead(false)` is the only way to clear it
    and deletes the `chapter_state` row. `saveProgress` and `setRead(true)` stamp the
@@ -370,17 +372,25 @@ not suggestions; the tests under `test/data/repositories/` assert them.
    index is unchanged, stored `width`/`height`/`byte_size` survive; if the URL changes,
    the dimensions describe the old image and are cleared. `setPageDimensions` validates
    positive values and throws for a missing page.
-6. **Linking is idempotent and conflict-aware.** `linkSource` returns the existing
-   `manga_sources` row when the same `(manga_id, source_id, source_manga_key)` is already
-   linked. A key owned by another title throws `LibraryEntryExistsException` carrying
-   that title's id. It never creates a second library card.
-7. **Duplicate detection is title-only.** `findDuplicateGroups` groups on
-   `normalizeTitle` (case, punctuation and whitespace folded) and reports
-   `authorsDiffer` instead of hiding a match. `merge` moves source records, unions alt
-   titles (plus the duplicate's own title when it differs), and leaves the kept title's
-   other metadata alone. Library entries combine as favourite OR, kept notes followed by
-   the duplicate's after a blank line when different, earliest `added_at`, latest
-   `last_read_at`, and the kept card's shelf and `sort_order`.
+6. **Linking is idempotent and conflict-aware.** The natural key of a source record is
+   `(source_id, source_manga_key)`, enforced by `UNIQUE`; `manga_id` is not part of it.
+   `linkSource` returns the existing `manga_sources` row when that key is already linked
+   to the same title. A key owned by another title throws `LibraryEntryExistsException`
+   carrying that title's id. It never creates a second library card.
+7. **Duplicate detection is title-only; merging is fill-nulls-only and user-confirmed.**
+   `findDuplicateGroups` groups on `normalizeTitle`, which folds case and turns
+   punctuation and whitespace runs into single spaces while keeping diacritics, and
+   reports `authorsDiffer` instead of hiding a match. `merge` moves source records, unions
+   alt titles (plus the duplicate's own title when it differs), and fills the kept title's
+   gaps from the duplicate. A value is **missing** when it is `null`, a blank or
+   whitespace-only string, an empty genre list, an `unknown` status, or (for a cover) both
+   `cover_path` and `cover_url` are blank: `description`, `author`, `artist`, `year`,
+   `genres` and `status` are filled field by field, while the cover is adopted as one unit
+   (`cover_path`, `cover_url` and `cover_color` together) or not at all. Existing values
+   are never overwritten, and `title`/`created_at` always stay the kept title's. The UI
+   prompts before every merge because it is destructive. Library entries combine as
+   favourite OR, kept notes followed by the duplicate's after a blank line when different,
+   earliest `added_at`, latest `last_read_at`, and the kept card's shelf and `sort_order`.
 8. **File cleanup is best effort and reference-checked.** Removing a title or merging a
    duplicate deletes a local cover only after the database write commits and only when no
    other title references that path. A missing, locked or permission-denied file is
@@ -390,12 +400,28 @@ not suggestions; the tests under `test/data/repositories/` assert them.
    repeats an id must roll the whole transaction back, including `manga_fts`.
 10. **Deletes cascade, and the UI must confirm.** `remove` deletes the `manga` row and
    cascades through `manga_sources`, `chapters`, `pages`, `chapter_state`, `bookmarks` and
-   `library_entries`. `unlinkSource` and `deleteManga` are the same kind of hard cascade.
-   Progress and bookmarks are not recoverable, so every such action needs explicit user
-   confirmation before the call is made.
-11. **Search input is never passed to `MATCH` raw.** `manga_fts` exists but no repository
-   exposes search yet; when it lands, every user string must be escaped for FTS5 `MATCH`
-   first. Still to be implemented — do not ship an unescaped query.
+   `library_entries`. `unlinkSource` deletes one `manga_sources` row and cascades that
+   link's chapters, pages, progress and bookmarks, but leaves the `manga` row, the library
+   entry and every other link of the title untouched; removing the last link leaves a
+   title with nothing to read, so the UI should offer `remove()`. Progress and bookmarks
+   are not recoverable, so every such action needs explicit user confirmation before the
+   call is made.
+11. **Search input is escaped, never passed to `MATCH` raw.** `buildFtsMatchQuery`
+   (`lib/data/fts_query.dart`) splits the search box on whitespace, drops empty and
+   control-only tokens, skips tokens with no letter, digit or combining mark, doubles
+   every double quote, wraps each token in double quotes, adds a `*` prefix to the last
+   token only and joins with a single space (FTS5 implicit AND). No token left returns
+   `null`, and `search` then returns an empty list without querying. Otherwise it runs
+   `SELECT manga_id FROM manga_fts WHERE manga_fts MATCH ? ORDER BY rank LIMIT ?` with
+   bound parameters and loads the library cards for those ids in rank order; titles
+   without a library entry are not returned.
+12. **Library sorts and manual order are repository concerns.** `watchLibrary` takes a
+   `LibrarySort`: `title` orders by `normalizeTitle(title)` then id in Dart, `recentlyAdded`
+   is `added_at DESC` then id, `recentlyRead` is `last_read_at DESC NULLS LAST` then
+   `added_at DESC` then id, and `manual` is `sort_order ASC NULLS LAST` then
+   `added_at DESC` then id. `reorder` rewrites `sort_order` to 0..n-1 in one transaction
+   and throws `EntityNotFoundException`, writing nothing, when any id has no library
+   entry.
 
 ---
 

@@ -8,13 +8,16 @@ import '../../domain/commands/source_link_addition.dart';
 import '../../domain/entities/library_entry.dart';
 import '../../domain/entities/manga.dart';
 import '../../domain/entities/manga_source.dart';
+import '../../domain/enums/library_sort.dart';
 import '../../domain/enums/library_status.dart';
 import '../../domain/exceptions/entity_not_found_exception.dart';
 import '../../domain/exceptions/library_entry_exists_exception.dart';
 import '../../domain/read_models/library_item.dart';
 import '../../domain/repositories/library_repository.dart';
+import '../../domain/value_objects/title_normalizer.dart';
 import '../chapter_writer.dart';
 import '../cover_files.dart';
+import '../fts_query.dart';
 import '../mappers/library_mapper.dart';
 import '../mappers/manga_mapper.dart';
 import '../mappers/manga_source_mapper.dart';
@@ -33,6 +36,7 @@ final class DriftLibraryRepository implements LibraryRepository {
   Stream<List<LibraryItem>> watchLibrary({
     LibraryStatus? status,
     bool favoritesOnly = false,
+    LibrarySort sort = LibrarySort.recentlyRead,
   }) {
     final query = _baseQuery();
     if (status != null) {
@@ -41,8 +45,73 @@ final class DriftLibraryRepository implements LibraryRepository {
     if (favoritesOnly) {
       query.where(_db.libraryEntries.isFavorite.equals(true));
     }
-    query.orderBy(_libraryOrder);
-    return query.watch().map(_toItems);
+    final ordering = _orderFor(sort);
+    if (ordering.isNotEmpty) {
+      query.orderBy(ordering);
+    }
+
+    final items = query.watch().map(_toItems);
+    // Normalised titles have no SQL equivalent, so the alphabetical order is
+    // applied to the emitted list instead of the query.
+    return sort == LibrarySort.title ? items.map(_sortedByTitle) : items;
+  }
+
+  @override
+  Future<List<LibraryItem>> search(String query, {int limit = 50}) async {
+    final match = buildFtsMatchQuery(query);
+    if (match == null) {
+      return const <LibraryItem>[];
+    }
+
+    final ranked = await _db
+        .customSelect(
+          'SELECT manga_id FROM manga_fts '
+          'WHERE manga_fts MATCH ? ORDER BY rank LIMIT ?',
+          variables: [Variable<String>(match), Variable<int>(limit)],
+          readsFrom: {_db.mangaFts},
+        )
+        .get();
+    final ids = <String>[
+      for (final row in ranked) row.read<String>('manga_id'),
+    ];
+    if (ids.isEmpty) {
+      return const <LibraryItem>[];
+    }
+
+    // One query for every hit, then reorder by the FTS rank instead of relying
+    // on the database to preserve the IN-clause order.
+    final rows =
+        await (_baseQuery()..where(_db.libraryEntries.mangaId.isIn(ids))).get();
+    final byId = <String, LibraryItem>{};
+    for (final row in rows) {
+      final item = _itemFrom(row);
+      byId[item.manga.id] = item;
+    }
+    // A hit without a library entry was filtered by the inner join, so it is
+    // skipped rather than returned as a partial card.
+    return <LibraryItem>[
+      for (final id in ids)
+        if (byId[id] != null) byId[id]!,
+    ];
+  }
+
+  @override
+  Future<void> reorder(List<String> mangaIdsInOrder) async {
+    await _db.transaction(() async {
+      for (var index = 0; index < mangaIdsInOrder.length; index++) {
+        final updated =
+            await (_db.update(_db.libraryEntries)
+                  ..where((t) => t.mangaId.equals(mangaIdsInOrder[index])))
+                .write(LibraryEntriesCompanion(sortOrder: Value(index)));
+        if (updated == 0) {
+          // Throwing inside the transaction rolls back every earlier write.
+          throw EntityNotFoundException(
+            'library entry',
+            mangaIdsInOrder[index],
+          );
+        }
+      }
+    });
   }
 
   @override
@@ -208,6 +277,20 @@ final class DriftLibraryRepository implements LibraryRepository {
   }
 
   @override
+  Future<void> unlinkSource(String mangaSourceId) async {
+    await _db.transaction(() async {
+      // The schema cascades chapters, chapter_state, bookmarks and pages. The
+      // title, its library entry and its other source records stay untouched.
+      final deleted = await (_db.delete(
+        _db.mangaSources,
+      )..where((t) => t.id.equals(mangaSourceId))).go();
+      if (deleted == 0) {
+        throw EntityNotFoundException('manga source', mangaSourceId);
+      }
+    });
+  }
+
+  @override
   Future<void> updateStatus(String mangaId, LibraryStatus status) =>
       _writeEntry(
         mangaId,
@@ -256,17 +339,46 @@ final class DriftLibraryRepository implements LibraryRepository {
         ),
       ]);
 
-  List<OrderingTerm> get _libraryOrder => [
-    OrderingTerm(
-      expression: _db.libraryEntries.lastReadAt,
-      mode: OrderingMode.desc,
-      nulls: NullsOrder.last,
-    ),
-    OrderingTerm(
-      expression: _db.libraryEntries.addedAt,
-      mode: OrderingMode.desc,
-    ),
-  ];
+  List<OrderingTerm> _orderFor(LibrarySort sort) {
+    final entries = _db.libraryEntries;
+    final mangaId = _db.manga.id;
+    switch (sort) {
+      case LibrarySort.title:
+        // Sorted in Dart: `normalizeTitle` has no SQL equivalent.
+        return const <OrderingTerm>[];
+      case LibrarySort.recentlyAdded:
+        return <OrderingTerm>[
+          OrderingTerm(expression: entries.addedAt, mode: OrderingMode.desc),
+          OrderingTerm(expression: mangaId),
+        ];
+      case LibrarySort.recentlyRead:
+        return <OrderingTerm>[
+          OrderingTerm(
+            expression: entries.lastReadAt,
+            mode: OrderingMode.desc,
+            nulls: NullsOrder.last,
+          ),
+          OrderingTerm(expression: entries.addedAt, mode: OrderingMode.desc),
+          OrderingTerm(expression: mangaId),
+        ];
+      case LibrarySort.manual:
+        return <OrderingTerm>[
+          OrderingTerm(expression: entries.sortOrder, nulls: NullsOrder.last),
+          OrderingTerm(expression: entries.addedAt, mode: OrderingMode.desc),
+          OrderingTerm(expression: mangaId),
+        ];
+    }
+  }
+
+  List<LibraryItem> _sortedByTitle(List<LibraryItem> items) {
+    final sorted = <LibraryItem>[...items];
+    sorted.sort((a, b) {
+      final byTitle = normalizeTitle(a.manga.title)
+          .compareTo(normalizeTitle(b.manga.title));
+      return byTitle != 0 ? byTitle : a.manga.id.compareTo(b.manga.id);
+    });
+    return sorted;
+  }
 
   List<LibraryItem> _toItems(List<TypedResult> rows) => <LibraryItem>[
     for (final row in rows) _itemFrom(row),

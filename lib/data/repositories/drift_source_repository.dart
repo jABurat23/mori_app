@@ -46,7 +46,7 @@ final class DriftSourceRepository implements SourceRepository {
   }
 
   @override
-  Future<void> ensureBuiltinSources() async {
+  Future<void> ensureBuiltinSources() => _db.transaction(() async {
     final now = clock.now();
     for (final builtin in _builtins) {
       // Insert-only: re-registering an adapter must never rewrite an existing
@@ -68,7 +68,7 @@ final class DriftSourceRepository implements SourceRepository {
             ).toCompanion(),
           );
     }
-  }
+  });
 
   @override
   Future<void> setEnabled(String sourceId, {required bool enabled}) async {

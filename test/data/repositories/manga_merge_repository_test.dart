@@ -9,6 +9,7 @@ import 'package:mori/data/repositories/drift_source_repository.dart';
 import 'package:mori/domain/commands/library_addition.dart';
 import 'package:mori/domain/entities/chapter.dart';
 import 'package:mori/domain/enums/library_status.dart';
+import 'package:mori/domain/enums/manga_status.dart';
 import 'package:mori/domain/enums/source_kind.dart';
 import 'package:mori/domain/exceptions/entity_not_found_exception.dart';
 import 'package:mori/domain/value_objects/reading_progress.dart';
@@ -20,11 +21,16 @@ LibraryAddition _addition({
   required String sourceId,
   required String sourceMangaKey,
   String title = 'Solo Leveling',
-  String author = 'Chugong',
+  String? author = 'Chugong',
+  String? artist,
   List<String> altTitles = const <String>[],
   List<String> genres = const <String>[],
   String? description,
+  MangaStatus mangaStatus = MangaStatus.unknown,
+  int? year,
   String? coverPath,
+  String? coverUrl,
+  int? coverColor,
   LibraryStatus libraryStatus = LibraryStatus.planToRead,
   bool isFavorite = false,
   String? notes,
@@ -34,10 +40,15 @@ LibraryAddition _addition({
   sourceId: sourceId,
   sourceMangaKey: sourceMangaKey,
   author: author,
+  artist: artist,
   altTitles: altTitles,
   genres: genres,
   description: description,
+  mangaStatus: mangaStatus,
+  year: year,
   coverPath: coverPath,
+  coverUrl: coverUrl,
+  coverColor: coverColor,
   libraryStatus: libraryStatus,
   isFavorite: isFavorite,
   notes: notes,
@@ -300,11 +311,11 @@ void main() {
         ]);
         expect(updated.manga.genres, <String>[
           'Action',
-        ], reason: 'the kept title keeps its own genres');
+        ], reason: 'the kept title keeps its own non-empty genres');
         expect(
           updated.manga.description,
-          isNull,
-          reason: 'merge does not adopt the duplicate description',
+          'A description from MangaDex',
+          reason: 'the kept title had no description, so it is filled in',
         );
         expect(
           updated.entry.status,
@@ -375,41 +386,51 @@ void main() {
       expect((await library.find(keep.manga.id))?.manga.altTitles, <String>[
         'Only I Level Up',
       ]);
+      expect(
+        (await library.find(keep.manga.id))?.manga.title,
+        'Solo Leveling',
+        reason: 'the duplicate title never replaces the kept title',
+      );
     });
 
-    test(
-      'keeps the kept title coverless and deletes the duplicate file',
-      () async {
-        final directory = await Directory.systemTemp.createTemp('mori_merge_');
-        addTearDown(() async {
-          if (await directory.exists()) {
-            await directory.delete(recursive: true);
-          }
-        });
-        final cover = File(p.join(directory.path, 'duplicate.webp'))
-          ..writeAsBytesSync(<int>[1, 2, 3]);
+    test('adopts the duplicate cover and keeps the file', () async {
+      final directory = await Directory.systemTemp.createTemp('mori_merge_');
+      addTearDown(() async {
+        if (await directory.exists()) {
+          await directory.delete(recursive: true);
+        }
+      });
+      final cover = File(p.join(directory.path, 'duplicate.webp'))
+        ..writeAsBytesSync(<int>[1, 2, 3]);
 
-        final keep = await library.add(
-          _addition(sourceId: 'local', sourceMangaKey: 'a'),
-        );
-        clock.advance(const Duration(minutes: 1));
-        final duplicate = await library.add(
-          _addition(
-            sourceId: 'mangadex',
-            sourceMangaKey: 'b',
-            coverPath: cover.path,
-          ),
-        );
+      final keep = await library.add(
+        _addition(sourceId: 'local', sourceMangaKey: 'a'),
+      );
+      clock.advance(const Duration(minutes: 1));
+      final duplicate = await library.add(
+        _addition(
+          sourceId: 'mangadex',
+          sourceMangaKey: 'b',
+          coverPath: cover.path,
+        ),
+      );
 
-        await merge.merge(
-          keepMangaId: keep.manga.id,
-          mergeMangaId: duplicate.manga.id,
-        );
+      await merge.merge(
+        keepMangaId: keep.manga.id,
+        mergeMangaId: duplicate.manga.id,
+      );
 
-        expect((await library.find(keep.manga.id))?.manga.coverPath, isNull);
-        expect(await cover.exists(), isFalse);
-      },
-    );
+      expect(
+        (await library.find(keep.manga.id))?.manga.coverPath,
+        cover.path,
+        reason: 'a coverless kept title adopts the duplicate cover as a unit',
+      );
+      expect(
+        await cover.exists(),
+        isTrue,
+        reason: 'the adopted file is still referenced by the kept title',
+      );
+    });
 
     test(
       'deletes the duplicate cover when the kept title has its own',
@@ -452,6 +473,218 @@ void main() {
         );
         expect(await keepCover.exists(), isTrue);
         expect(await duplicateCover.exists(), isFalse);
+      },
+    );
+
+    test(
+      'fills missing description, author, artist, year, genres and status',
+      () async {
+        final keep = await library.add(
+          _addition(sourceId: 'local', sourceMangaKey: 'a', author: null),
+        );
+        clock.advance(const Duration(minutes: 1));
+        final duplicate = await library.add(
+          _addition(
+            sourceId: 'mangadex',
+            sourceMangaKey: 'b',
+            artist: 'Dubu',
+            description: 'Filled description',
+            genres: const <String>['Action'],
+            mangaStatus: MangaStatus.ongoing,
+            year: 2018,
+          ),
+        );
+
+        await merge.merge(
+          keepMangaId: keep.manga.id,
+          mergeMangaId: duplicate.manga.id,
+        );
+
+        final merged = (await library.find(keep.manga.id))!.manga;
+        expect(merged.description, 'Filled description');
+        expect(merged.author, 'Chugong');
+        expect(merged.artist, 'Dubu');
+        expect(merged.year, 2018);
+        expect(merged.genres, <String>['Action']);
+        expect(merged.status, MangaStatus.ongoing);
+      },
+    );
+
+    test('whitespace-only kept strings count as missing', () async {
+      final keep = await library.add(
+        _addition(
+          sourceId: 'local',
+          sourceMangaKey: 'a',
+          author: '   ',
+          artist: '\t',
+          description: '  ',
+        ),
+      );
+      clock.advance(const Duration(minutes: 1));
+      final duplicate = await library.add(
+        _addition(
+          sourceId: 'mangadex',
+          sourceMangaKey: 'b',
+          artist: 'Dubu',
+          description: 'Real description',
+        ),
+      );
+
+      await merge.merge(
+        keepMangaId: keep.manga.id,
+        mergeMangaId: duplicate.manga.id,
+      );
+
+      final merged = (await library.find(keep.manga.id))!.manga;
+      expect(merged.author, 'Chugong');
+      expect(merged.artist, 'Dubu');
+      expect(merged.description, 'Real description');
+    });
+
+    test(
+      'never overwrites existing values even when the duplicate is better',
+      () async {
+        final keep = await library.add(
+          _addition(
+            sourceId: 'local',
+            sourceMangaKey: 'a',
+            author: 'Keep Author',
+            artist: 'Keep Artist',
+            description: 'Keep description',
+            genres: const <String>['Keep Genre'],
+            mangaStatus: MangaStatus.completed,
+            year: 1999,
+            coverUrl: 'https://keep.example/cover.png',
+            coverColor: 0xFF111111,
+          ),
+        );
+        clock.advance(const Duration(minutes: 1));
+        final duplicate = await library.add(
+          _addition(
+            sourceId: 'mangadex',
+            sourceMangaKey: 'b',
+            author: 'Better Author',
+            artist: 'Better Artist',
+            description: 'Better description',
+            genres: const <String>['Better Genre'],
+            mangaStatus: MangaStatus.ongoing,
+            year: 2020,
+            coverPath: '/better.webp',
+            coverUrl: 'https://better.example/cover.png',
+            coverColor: 0xFF222222,
+          ),
+        );
+
+        await merge.merge(
+          keepMangaId: keep.manga.id,
+          mergeMangaId: duplicate.manga.id,
+        );
+
+        final merged = (await library.find(keep.manga.id))!.manga;
+        expect(merged.author, 'Keep Author');
+        expect(merged.artist, 'Keep Artist');
+        expect(merged.description, 'Keep description');
+        expect(merged.year, 1999);
+        expect(merged.genres, <String>['Keep Genre']);
+        expect(merged.status, MangaStatus.completed);
+        expect(merged.coverPath, isNull);
+        expect(merged.coverUrl, 'https://keep.example/cover.png');
+        expect(merged.coverColor, 0xFF111111);
+      },
+    );
+
+    test('adopts the duplicate cover path, url and colour as a unit', () async {
+      final keep = await library.add(
+        _addition(sourceId: 'local', sourceMangaKey: 'a'),
+      );
+      clock.advance(const Duration(minutes: 1));
+      final duplicate = await library.add(
+        _addition(
+          sourceId: 'mangadex',
+          sourceMangaKey: 'b',
+          coverPath: '/dup/cover.webp',
+          coverUrl: 'https://dup.example/cover.webp',
+          coverColor: 0xFF223344,
+        ),
+      );
+
+      await merge.merge(
+        keepMangaId: keep.manga.id,
+        mergeMangaId: duplicate.manga.id,
+      );
+
+      final merged = (await library.find(keep.manga.id))!.manga;
+      expect(merged.coverPath, '/dup/cover.webp');
+      expect(merged.coverUrl, 'https://dup.example/cover.webp');
+      expect(merged.coverColor, 0xFF223344);
+    });
+
+    test('a kept cover_url is enough to keep its cover', () async {
+      final keep = await library.add(
+        _addition(
+          sourceId: 'local',
+          sourceMangaKey: 'a',
+          coverUrl: 'https://keep.example/cover.webp',
+          coverColor: 0xFF111111,
+        ),
+      );
+      clock.advance(const Duration(minutes: 1));
+      final duplicate = await library.add(
+        _addition(
+          sourceId: 'mangadex',
+          sourceMangaKey: 'b',
+          coverPath: '/dup/cover.webp',
+          coverUrl: 'https://dup.example/cover.webp',
+          coverColor: 0xFF223344,
+        ),
+      );
+
+      await merge.merge(
+        keepMangaId: keep.manga.id,
+        mergeMangaId: duplicate.manga.id,
+      );
+
+      final merged = (await library.find(keep.manga.id))!.manga;
+      expect(merged.coverPath, isNull);
+      expect(merged.coverUrl, 'https://keep.example/cover.webp');
+      expect(merged.coverColor, 0xFF111111);
+    });
+
+    test(
+      'a local title with no author gains the MangaDex author and description',
+      () async {
+        final local = await library.add(
+          _addition(
+            sourceId: 'local',
+            sourceMangaKey: 'solo-local',
+            author: null,
+          ),
+        );
+        clock.advance(const Duration(minutes: 1));
+        final mangaDex = await library.add(
+          _addition(
+            sourceId: 'mangadex',
+            sourceMangaKey: 'solo-md',
+            description: 'A MangaDex description',
+          ),
+        );
+
+        final groups = await merge.findDuplicateGroups();
+        expect(groups, hasLength(1));
+        expect(
+          groups.single.authorsDiffer,
+          isTrue,
+          reason: 'a missing author warns before merging',
+        );
+
+        await merge.merge(
+          keepMangaId: local.manga.id,
+          mergeMangaId: mangaDex.manga.id,
+        );
+
+        final merged = (await library.find(local.manga.id))!.manga;
+        expect(merged.author, 'Chugong');
+        expect(merged.description, 'A MangaDex description');
       },
     );
 

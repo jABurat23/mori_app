@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mori/core/database/app_database.dart';
 import 'package:mori/data/repositories/drift_chapter_repository.dart';
@@ -8,6 +9,8 @@ import 'package:mori/data/repositories/drift_source_repository.dart';
 import 'package:mori/domain/commands/library_addition.dart';
 import 'package:mori/domain/commands/source_link_addition.dart';
 import 'package:mori/domain/entities/chapter.dart';
+import 'package:mori/domain/entities/reader_page.dart';
+import 'package:mori/domain/enums/library_sort.dart';
 import 'package:mori/domain/enums/library_status.dart';
 import 'package:mori/domain/enums/manga_status.dart';
 import 'package:mori/domain/enums/source_kind.dart';
@@ -477,6 +480,374 @@ void main() {
         library.setNotes('missing', 'x'),
         throwsA(isA<EntityNotFoundException>()),
       );
+    });
+  });
+
+  group('unlinkSource', () {
+    test('erases one link and leaves the rest of the title intact', () async {
+      await sources.upsert(
+        testSource(
+          id: 'mangadex',
+          displayName: 'MangaDex',
+          kind: SourceKind.builtin,
+        ),
+      );
+      final item = await library.add(
+        _addition(
+          key: 'solo-local',
+          chapters: const <ChapterDraft>[
+            ChapterDraft(sourceChapterKey: 'l1', numberDisplay: '1'),
+          ],
+        ),
+      );
+      await library.linkSource(
+        SourceLinkAddition(
+          mangaId: item.manga.id,
+          sourceId: 'mangadex',
+          sourceMangaKey: 'solo-md',
+          chapters: const <ChapterDraft>[
+            ChapterDraft(sourceChapterKey: 'm1', numberDisplay: '1'),
+          ],
+        ),
+      );
+
+      final localLink =
+          await (db.select(db.mangaSources)..where(
+                (t) =>
+                    t.mangaId.equals(item.manga.id) &
+                    t.sourceId.equals('local'),
+              ))
+              .getSingle();
+      final link =
+          await (db.select(db.mangaSources)..where(
+                (t) =>
+                    t.mangaId.equals(item.manga.id) &
+                    t.sourceId.equals('mangadex'),
+              ))
+              .getSingle();
+
+      final localChapter = (await chapters.chaptersFor(localLink.id)).single;
+      final linkedChapter = (await chapters.chaptersFor(link.id)).single;
+
+      await chapters.saveProgress(
+        localChapter.id,
+        isRead: false,
+        progress: ReadingProgress(pageIndex: 1, fraction: 0.1),
+      );
+      await chapters.saveProgress(
+        linkedChapter.id,
+        isRead: true,
+        progress: ReadingProgress(pageIndex: 5, fraction: 0.5),
+      );
+      await chapters.replacePages(localChapter.id, <ReaderPage>[
+        ReaderPage(
+          chapterId: localChapter.id,
+          pageIndex: 0,
+          url: 'https://local.test/0.png',
+        ),
+      ]);
+      await chapters.replacePages(linkedChapter.id, <ReaderPage>[
+        ReaderPage(
+          chapterId: linkedChapter.id,
+          pageIndex: 0,
+          url: 'https://mangadex.test/0.png',
+        ),
+      ]);
+
+      final now = clock.now().millisecondsSinceEpoch;
+      await db
+          .into(db.bookmarks)
+          .insert(
+            BookmarksCompanion.insert(
+              id: 'bookmark-local',
+              chapterId: localChapter.id,
+              pageIndex: 0,
+              createdAt: now,
+            ),
+          );
+      await db
+          .into(db.bookmarks)
+          .insert(
+            BookmarksCompanion.insert(
+              id: 'bookmark-linked',
+              chapterId: linkedChapter.id,
+              pageIndex: 0,
+              createdAt: now,
+            ),
+          );
+
+      final ftsBefore = await db
+          .customSelect(
+            'SELECT manga_id, title FROM manga_fts ORDER BY manga_id',
+          )
+          .get();
+
+      await library.unlinkSource(link.id);
+
+      expect(
+        await (db.select(
+          db.mangaSources,
+        )..where((t) => t.id.equals(link.id))).getSingleOrNull(),
+        isNull,
+      );
+      expect(
+        await (db.select(
+          db.chapters,
+        )..where((t) => t.mangaSourceId.equals(link.id))).get(),
+        isEmpty,
+      );
+      expect(
+        await (db.select(
+          db.chapterState,
+        )..where((t) => t.chapterId.equals(linkedChapter.id))).get(),
+        isEmpty,
+      );
+      expect(
+        await (db.select(
+          db.bookmarks,
+        )..where((t) => t.chapterId.equals(linkedChapter.id))).get(),
+        isEmpty,
+      );
+      expect(
+        await (db.select(
+          db.pages,
+        )..where((t) => t.chapterId.equals(linkedChapter.id))).get(),
+        isEmpty,
+      );
+
+      // The other link keeps its chapters, progress, pages and bookmark.
+      expect(
+        await (db.select(
+          db.chapters,
+        )..where((t) => t.mangaSourceId.equals(localLink.id))).get(),
+        hasLength(1),
+      );
+      expect(
+        await (db.select(
+          db.chapterState,
+        )..where((t) => t.chapterId.equals(localChapter.id))).get(),
+        hasLength(1),
+      );
+      expect(
+        await (db.select(
+          db.pages,
+        )..where((t) => t.chapterId.equals(localChapter.id))).get(),
+        hasLength(1),
+      );
+      expect(
+        await (db.select(
+          db.bookmarks,
+        )..where((t) => t.chapterId.equals(localChapter.id))).get(),
+        hasLength(1),
+      );
+
+      // The title and its library card survive.
+      expect(await db.select(db.manga).get(), hasLength(1));
+      expect(await db.select(db.libraryEntries).get(), hasLength(1));
+      expect(await library.find(item.manga.id), isNotNull);
+
+      final ftsAfter = await db
+          .customSelect(
+            'SELECT manga_id, title FROM manga_fts ORDER BY manga_id',
+          )
+          .get();
+      expect(
+        ftsAfter
+            .map(
+              (row) =>
+                  '${row.read<String>('manga_id')}|'
+                  '${row.read<String>('title')}',
+            )
+            .toList(),
+        ftsBefore
+            .map(
+              (row) =>
+                  '${row.read<String>('manga_id')}|'
+                  '${row.read<String>('title')}',
+            )
+            .toList(),
+      );
+    });
+
+    test('throws for an unknown link', () async {
+      await expectLater(
+        library.unlinkSource('missing'),
+        throwsA(isA<EntityNotFoundException>()),
+      );
+    });
+  });
+
+  group('watchLibrary sorts', () {
+    Future<void> setLastRead(String mangaId, DateTime? value) async {
+      await (db.update(
+        db.libraryEntries,
+      )..where((t) => t.mangaId.equals(mangaId))).write(
+        LibraryEntriesCompanion(
+          lastReadAt: Value(value?.millisecondsSinceEpoch),
+        ),
+      );
+    }
+
+    test('title orders by normalised title then id', () async {
+      final first = await library.add(
+        _addition(title: 'solo leveling', key: 'a'),
+      );
+      final second = await library.add(
+        _addition(title: 'Solo  Leveling!', key: 'b'),
+      );
+      final alpha = await library.add(_addition(title: 'Alpha', key: 'c'));
+
+      final sorted = await library.watchLibrary(sort: LibrarySort.title).first;
+
+      expect(sorted.map((item) => item.manga.id), <String>[
+        alpha.manga.id,
+        first.manga.id,
+        second.manga.id,
+      ]);
+    });
+
+    test('recentlyAdded puts newest first and breaks ties by id', () async {
+      final first = await library.add(_addition(title: 'First', key: 'a'));
+      clock.advance(const Duration(minutes: 1));
+      final second = await library.add(_addition(title: 'Second', key: 'b'));
+      clock.advance(const Duration(minutes: 1));
+      final third = await library.add(_addition(title: 'Third', key: 'c'));
+
+      final sorted = await library
+          .watchLibrary(sort: LibrarySort.recentlyAdded)
+          .first;
+
+      expect(sorted.map((item) => item.manga.id), <String>[
+        third.manga.id,
+        second.manga.id,
+        first.manga.id,
+      ]);
+    });
+
+    test('recentlyAdded breaks a same-instant tie by id', () async {
+      final first = await library.add(_addition(title: 'Zeta', key: 'a'));
+      final second = await library.add(_addition(title: 'Aardvark', key: 'b'));
+
+      final sorted = await library
+          .watchLibrary(sort: LibrarySort.recentlyAdded)
+          .first;
+
+      expect(sorted.map((item) => item.manga.id), <String>[
+        first.manga.id,
+        second.manga.id,
+      ]);
+    });
+
+    test('recentlyRead (the default) puts unread titles last', () async {
+      final first = await library.add(_addition(title: 'First', key: 'a'));
+      clock.advance(const Duration(minutes: 1));
+      final second = await library.add(_addition(title: 'Second', key: 'b'));
+      clock.advance(const Duration(minutes: 1));
+      final third = await library.add(_addition(title: 'Third', key: 'c'));
+
+      await setLastRead(
+        first.manga.id,
+        clock.now().add(const Duration(hours: 2)),
+      );
+      await setLastRead(
+        third.manga.id,
+        clock.now().add(const Duration(hours: 1)),
+      );
+
+      final sorted = await library.watchLibrary().first;
+      expect(sorted.map((item) => item.manga.id), <String>[
+        first.manga.id,
+        third.manga.id,
+        second.manga.id,
+      ]);
+    });
+
+    test('manual puts unordered titles last', () async {
+      final first = await library.add(_addition(title: 'First', key: 'a'));
+      clock.advance(const Duration(minutes: 1));
+      final second = await library.add(_addition(title: 'Second', key: 'b'));
+      clock.advance(const Duration(minutes: 1));
+      final third = await library.add(_addition(title: 'Third', key: 'c'));
+
+      await library.setSortOrder(first.manga.id, 2);
+      await library.setSortOrder(second.manga.id, 0);
+
+      final sorted = await library.watchLibrary(sort: LibrarySort.manual).first;
+
+      expect(sorted.map((item) => item.manga.id), <String>[
+        second.manga.id,
+        first.manga.id,
+        third.manga.id,
+      ]);
+    });
+
+    test('filters combine with a sort', () async {
+      final first = await library.add(_addition(title: 'Alpha', key: 'a'));
+      clock.advance(const Duration(minutes: 1));
+      final second = await library.add(_addition(title: 'Bravo', key: 'b'));
+      clock.advance(const Duration(minutes: 1));
+      final third = await library.add(_addition(title: 'Charlie', key: 'c'));
+
+      await library.updateStatus(first.manga.id, LibraryStatus.reading);
+      await library.updateStatus(third.manga.id, LibraryStatus.reading);
+      await library.setFavorite(second.manga.id, isFavorite: true);
+
+      final reading = await library
+          .watchLibrary(status: LibraryStatus.reading, sort: LibrarySort.title)
+          .first;
+      expect(reading.map((item) => item.manga.id), <String>[
+        first.manga.id,
+        third.manga.id,
+      ]);
+
+      final favourites = await library
+          .watchLibrary(favoritesOnly: true, sort: LibrarySort.title)
+          .first;
+      expect(favourites.map((item) => item.manga.id), <String>[
+        second.manga.id,
+      ]);
+    });
+  });
+
+  group('reorder', () {
+    test('sets manual positions in the given order', () async {
+      final first = await library.add(_addition(title: 'First', key: 'a'));
+      clock.advance(const Duration(minutes: 1));
+      final second = await library.add(_addition(title: 'Second', key: 'b'));
+      clock.advance(const Duration(minutes: 1));
+      final third = await library.add(_addition(title: 'Third', key: 'c'));
+
+      await library.reorder(<String>[
+        third.manga.id,
+        first.manga.id,
+        second.manga.id,
+      ]);
+
+      final ordered = await library
+          .watchLibrary(sort: LibrarySort.manual)
+          .first;
+      expect(ordered.map((item) => item.manga.id), <String>[
+        third.manga.id,
+        first.manga.id,
+        second.manga.id,
+      ]);
+      expect(ordered.map((item) => item.entry.sortOrder), <int>[0, 1, 2]);
+    });
+
+    test('an unknown id changes nothing', () async {
+      final first = await library.add(_addition(title: 'First', key: 'a'));
+      clock.advance(const Duration(minutes: 1));
+      final second = await library.add(_addition(title: 'Second', key: 'b'));
+      await library.setSortOrder(first.manga.id, 9);
+      await library.setSortOrder(second.manga.id, 3);
+
+      await expectLater(
+        library.reorder(<String>[first.manga.id, 'missing', second.manga.id]),
+        throwsA(isA<EntityNotFoundException>()),
+      );
+
+      expect((await library.find(first.manga.id))?.entry.sortOrder, 9);
+      expect((await library.find(second.manga.id))?.entry.sortOrder, 3);
     });
   });
 

@@ -1,4 +1,19 @@
 ---
+## [0.5.3] - 2026-12-09
+
+### Added
+- Unlink a single source from a title; its chapters, progress and bookmarks are erased, the
+  title and its other sources stay.
+- Sort the library by title, recently added, recently read or your own order, and reorder it
+  by hand.
+- Search the library by title, alternative title or author. Raw text is escaped, so quotes
+  and operators cannot break the query.
+
+### Changed
+- Merging duplicates only fills the gaps in the title you keep. Description, author, artist,
+  year, genres, status and the cover are taken from the duplicate only when missing, and the
+  kept title's values are never overwritten.
+
 ## [0.5.2] - 2026-12-09
 
 ### Added

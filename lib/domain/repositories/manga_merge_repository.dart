@@ -20,9 +20,13 @@ abstract interface class MangaMergeRepository {
   /// card's notes come first with the duplicate's appended when different,
   /// `addedAt` keeps the earlier date, `lastReadAt` the later one, and the kept
   /// card's shelf and manual order win. Alt titles are unioned and the
-  /// duplicate's own title is kept as an alternative name when it differs; no
-  /// other metadata is rewritten. The duplicate's cover file is deleted after
-  /// commit when nothing else references it.
+  /// duplicate's own title is kept as an alternative name when it differs.
+  ///
+  /// Metadata is fill-nulls-only: the kept title is never overwritten, and a
+  /// missing value (null or blank text, an empty genre list, an `unknown`
+  /// status, no cover at all) is filled from the duplicate. The cover is taken
+  /// as one unit or not at all. The duplicate's cover file is deleted after
+  /// commit only when nothing else references it, so an adopted cover stays.
   Future<void> merge({
     required String keepMangaId,
     required String mergeMangaId,

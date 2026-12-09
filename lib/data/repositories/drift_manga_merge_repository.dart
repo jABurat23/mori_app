@@ -4,6 +4,7 @@ import '../../core/database/app_database.dart';
 import '../../core/utilities/clock.dart';
 import '../../domain/entities/library_entry.dart';
 import '../../domain/entities/manga.dart';
+import '../../domain/enums/manga_status.dart';
 import '../../domain/exceptions/entity_not_found_exception.dart';
 import '../../domain/read_models/duplicate_group.dart';
 import '../../domain/repositories/manga_merge_repository.dart';
@@ -122,29 +123,73 @@ final class DriftMangaMergeRepository implements MangaMergeRepository {
       }
     }
 
-    // Every other column stays the kept title's: merging must not silently
-    // rewrite the metadata the user chose.
+    // The kept title is the user's choice: its values are never overwritten.
+    // Merging only fills gaps from the duplicate, field by field.
+    final description = _fillText(
+      keepEntity.description,
+      duplicateEntity.description,
+    );
+    final author = _fillText(keepEntity.author, duplicateEntity.author);
+    final artist = _fillText(keepEntity.artist, duplicateEntity.artist);
+    final year = keepEntity.year ?? duplicateEntity.year;
+    final genres = keepEntity.genres.isEmpty
+        ? duplicateEntity.genres
+        : keepEntity.genres;
+    final status =
+        keepEntity.status == MangaStatus.unknown &&
+            duplicateEntity.status != MangaStatus.unknown
+        ? duplicateEntity.status
+        : keepEntity.status;
+
+    // A cover is adopted as one unit: path, url and colour always come from
+    // the same title. The kept title "has a cover" when either its path or its
+    // url is non-blank.
+    final keepHasCover = _hasCover(keepEntity);
+    final coverPath = keepHasCover
+        ? keepEntity.coverPath
+        : duplicateEntity.coverPath;
+    final coverUrl = keepHasCover
+        ? keepEntity.coverUrl
+        : duplicateEntity.coverUrl;
+    final coverColor = keepHasCover
+        ? keepEntity.coverColor
+        : duplicateEntity.coverColor;
+
     await (_db.update(
       _db.manga,
     )..where((t) => t.id.equals(keepEntity.id))).write(
       Manga(
         id: keepEntity.id,
+        // The title and creation time are always the kept title's; the
+        // duplicate's own title survives only as an alternative name.
         title: keepEntity.title,
         altTitles: altTitles,
-        description: keepEntity.description,
-        author: keepEntity.author,
-        artist: keepEntity.artist,
-        genres: keepEntity.genres,
-        status: keepEntity.status,
-        year: keepEntity.year,
-        coverPath: keepEntity.coverPath,
-        coverUrl: keepEntity.coverUrl,
-        coverColor: keepEntity.coverColor,
+        description: description,
+        author: author,
+        artist: artist,
+        genres: genres,
+        status: status,
+        year: year,
+        coverPath: coverPath,
+        coverUrl: coverUrl,
+        coverColor: coverColor,
         createdAt: keepEntity.createdAt,
         updatedAt: clock.now(),
       ).toCompanion(),
     );
   }
+
+  /// Whether a title already has a cover, either local or remote.
+  static bool _hasCover(Manga manga) =>
+      !_isMissing(manga.coverPath) || !_isMissing(manga.coverUrl);
+
+  /// A value is missing when it is null, empty or whitespace-only.
+  static bool _isMissing(String? value) =>
+      value == null || value.trim().isEmpty;
+
+  /// Takes the duplicate's value only when the kept one is missing.
+  static String? _fillText(String? keep, String? duplicate) =>
+      _isMissing(keep) ? duplicate : keep;
 
   Future<void> _moveSourceRecords(String keepMangaId, String mergeMangaId) =>
       (_db.update(_db.mangaSources)

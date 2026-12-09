@@ -512,14 +512,18 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
     `package:freezed_annotation/freezed_annotation.dart`.
   - `UuidV7Generator` + `Clock` in `lib/core/utilities/`; repositories take both so writes
     are deterministic in tests.
-  - `DriftLibraryRepository`: joined library stream (shelf/favourite filters), transactional
-    add, entry updates and cascade remove.
+  - `DriftLibraryRepository`: joined library stream with shelf/favourite filters and
+    `LibrarySort` (`title`, `recentlyAdded`, `recentlyRead`, `manual`), transactional add,
+    `unlinkSource` (one link's cascade without touching the title), `reorder` (manual
+    `sort_order` in one transaction), entry updates, cascade remove, and FTS `search`
+    over escaped input returned in rank order.
   - `DriftChapterRepository`: chapter upsert by source key that preserves ids, progress and
     bookmarks; progress writes stamped from the clock; atomic page-list replacement.
   - `DriftSourceRepository`: install/update, enable/disable, and removal refused while any
     title still references the source (`SourceInUseException`).
-  - `DriftMangaMergeRepository`: duplicate groups by normalised title+author; merge moves
-    source records and keeps chapters/progress.
+  - `DriftMangaMergeRepository`: duplicate groups by normalised title only; merge moves
+    source records, keeps chapters/progress, and fills the kept title's missing metadata
+    from the duplicate without overwriting anything.
 - **Data-layer fixups (0.5.1)**:
   - `lib/data/chapter_writer.dart` is the single chapter sync path used by `add`,
     `linkSource` and `upsertChapters`: upsert by `(manga_source_id, source_chapter_key)`,
@@ -534,8 +538,8 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
     `setPageDimensions` validates and records measurements.
   - `findDuplicateGroups` returns `DuplicateGroup{items, authorsDiffer}` grouped by
     `normalizeTitle` only; `merge` unions alt titles (including the duplicate's own title
-    when it differs), combines library entries without rewriting the kept metadata, and
-    deletes the duplicate cover only if nothing else references it.
+    when it differs), combines library entries, fills the kept title's missing metadata
+    from the duplicate, and deletes the duplicate cover only if nothing else references it.
   - `lib/data/cover_files.dart` deletes unreferenced covers after commit, best effort.
 - **Freezed domain models (0.5.2)**:
   - Entities, read models, commands and the plain-data value objects are Freezed classes
@@ -550,13 +554,30 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
     a different Freezed URI, an outward relative import, `dart:ui` and `part` directives.
   - A repository-level test asserts two consecutive library reads are `==`
     `List<LibraryItem>` values, so unchanged rows do not force UI rebuilds.
-- Tests: 185 total - includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
-  lock, 70+ repository (including rollback/atomicity), 100,000-id UUIDv7 uniqueness,
-  19 domain equality cases, and 7 domain purity cases
+- **Library completion (0.5.3)**:
+  - `unlinkSource(mangaSourceId)` deletes one source record in a transaction; the schema
+    cascades that link's chapters, pages, progress and bookmarks. The manga row, the
+    library entry and other links survive. Unknown ids throw `EntityNotFoundException`.
+  - Merge metadata is fill-nulls-only: null/blank strings, empty genre lists, an `unknown`
+    status and a missing cover (both path and url blank) are filled from the duplicate;
+    existing values, `title` and `created_at` are never changed. The cover is adopted as a
+    unit, and its file is kept because the kept row now references it.
+  - `watchLibrary` takes `LibrarySort` (default `recentlyRead`), keeping shelf/favourite
+    filters; `reorder` rewrites manual `sort_order` in one transaction and rolls back on an
+    unknown id.
+  - `buildFtsMatchQuery` quotes and escapes free text, prefixes only the last token, and
+    returns `null` when nothing searchable remains. `LibraryRepository.search` binds that
+    string to a parameterised `manga_fts MATCH`, orders by rank and returns library cards
+    only.
+  - `ensureBuiltinSources` wraps its find/insert loop in one transaction.
+- Tests: 230 total - includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
+  lock, 80+ repository (including rollback/atomicity), 100,000-id UUIDv7 uniqueness,
+  19 domain equality cases, 7 domain purity cases, 19 `buildFtsMatchQuery` cases, 10
+  library-search cases, and 10 library sort/unlink/reorder cases
 
 ### Pending
 
-- FTS5 search queries in a repository/DAO, with `MATCH` escaping, and Browse wiring
+- Browse wiring for the repository search
 - Library grid loaded state (currently only empty state)
 - Source adapters: Local Files CBZ/ZIP + MangaDex
 - Reader (vertical + paged, no sidebar/chrome)
@@ -582,7 +603,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (185 passing)
+# Run tests (230 passing)
 flutter test
 
 # Build Windows debug

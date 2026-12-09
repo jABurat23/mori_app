@@ -1,6 +1,7 @@
 import '../commands/library_addition.dart';
 import '../commands/source_link_addition.dart';
 import '../entities/manga_source.dart';
+import '../enums/library_sort.dart';
 import '../enums/library_status.dart';
 import '../read_models/library_item.dart';
 
@@ -9,13 +10,29 @@ import '../read_models/library_item.dart';
 /// The library is a set of titles, so every method is keyed on `mangaId`, not on
 /// a source record.
 abstract interface class LibraryRepository {
-  /// Library cards, most recently read first, then newest additions.
+  /// Library cards, ordered by [sort].
   ///
-  /// [status] filters by shelf; [favoritesOnly] keeps favourites.
+  /// [sort] defaults to newest activity first (`recentlyRead`). [status]
+  /// filters by shelf; [favoritesOnly] keeps favourites.
   Stream<List<LibraryItem>> watchLibrary({
     LibraryStatus? status,
     bool favoritesOnly = false,
+    LibrarySort sort = LibrarySort.recentlyRead,
   });
+
+  /// Titles whose indexed text matches [query], best match first.
+  ///
+  /// [query] is free text from the search box: it is escaped for FTS5, so
+  /// operators and punctuation cannot change the query's meaning. A query with
+  /// no searchable token returns an empty list without touching the database.
+  /// Only titles that are in the library are returned, at most [limit] of them.
+  Future<List<LibraryItem>> search(String query, {int limit = 50});
+
+  /// Rewrites the manual order so [mangaIdsInOrder] sits at positions 0..n-1.
+  ///
+  /// All changes happen in one transaction. Throws `EntityNotFoundException`
+  /// and writes nothing when any id has no library entry.
+  Future<void> reorder(List<String> mangaIdsInOrder);
 
   /// One card, or `null` when the title is not in the library.
   Future<LibraryItem?> find(String mangaId);
@@ -35,6 +52,15 @@ abstract interface class LibraryRepository {
   /// [LibraryEntryExistsException] when the source record already belongs to a
   /// different title.
   Future<MangaSource> linkSource(SourceLinkAddition addition);
+
+  /// Detaches one source from its title and erases everything that hangs off
+  /// that link.
+  ///
+  /// Erases that source's chapters, reading progress and bookmarks. The UI MUST
+  /// confirm. Other links of the title are untouched. Removing the last link
+  /// leaves a title with nothing to read; the UI should offer remove() instead.
+  /// Throws `EntityNotFoundException` when the link does not exist.
+  Future<void> unlinkSource(String mangaSourceId);
 
   /// Changes the shelf. Throws `EntityNotFoundException` when absent.
   Future<void> updateStatus(String mangaId, LibraryStatus status);
