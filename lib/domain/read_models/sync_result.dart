@@ -1,33 +1,30 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'sync_result.freezed.dart';
+
 /// Counts produced by a chapter sync.
 ///
 /// `inserted` are chapters seen for the first time, `updated` are existing
 /// chapters whose metadata changed, and `unchanged` are existing chapters whose
 /// metadata matched the source. Every returned chapter still gets a fresh
 /// `fetched_at`, even when it is counted as unchanged: the fetch happened.
-final class SyncResult {
-  const SyncResult({this.inserted = 0, this.updated = 0, this.unchanged = 0});
+@freezed
+abstract class SyncResult with _$SyncResult {
+  const SyncResult._();
 
-  const SyncResult.empty() : inserted = 0, updated = 0, unchanged = 0;
+  const factory SyncResult({
+    @Default(0) int inserted,
+    @Default(0) int updated,
+    @Default(0) int unchanged,
+  }) = _SyncResult;
 
-  final int inserted;
-  final int updated;
-  final int unchanged;
+  /// An empty result.
+  ///
+  /// Kept as a static factory so `SyncResult.empty()` keeps its old call
+  /// shape; a Freezed primary constructor cannot also declare a second
+  /// generative constructor.
+  static SyncResult empty() => const SyncResult();
 
   /// Number of chapters in the source's current list.
   int get total => inserted + updated + unchanged;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SyncResult &&
-      other.inserted == inserted &&
-      other.updated == updated &&
-      other.unchanged == unchanged;
-
-  @override
-  int get hashCode => Object.hash(inserted, updated, unchanged);
-
-  @override
-  String toString() =>
-      'SyncResult(inserted: $inserted, updated: $updated, '
-      'unchanged: $unchanged)';
 }

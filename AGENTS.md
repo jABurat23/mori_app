@@ -50,7 +50,7 @@ These are architectural invariants. Violating one is a bug even if the code runs
 | Navigation | GoRouter (`StatefulShellRoute.indexedStack`) |
 | Database | SQLite + Drift (`drift_flutter`; SQLite is bundled by `sqlite3` 3.x native assets) |
 | HTTP | Dio |
-| Models | Freezed 3 + `json_serializable` |
+| Models | Freezed 3 for domain entities, read models and commands; `json_serializable` only for DTOs in `data/` if ever needed. |
 | Paths | `path_provider` |
 | Files | `file_selector`, `archive` |
 | Storage | `flutter_secure_storage` — **deferred**; its Windows plugin needs the C++ ATL component (see note below) |
@@ -149,6 +149,15 @@ Placement rules:
 - No `dynamic` in public signatures.
 - String literals go through one `l10n` lookup from day one — English-only is fine, but
   do not scatter raw strings, because extracting later touches every file.
+
+### Prompt archiving
+
+- **Save every builder prompt with its work.** The complete prompt is stored verbatim
+  under `docs/prompts/` in the SAME commit as the change it describes, named
+  `<version>-<slug>.md`.
+- **Never reconstruct a prompt.** If the text of the prompt you are executing is not in
+  your context, read it from `docs/prompts/` or stop and ask; do not rebuild it from
+  memory or from an earlier brief.
 
 ### Design-specific rules
 

@@ -1,39 +1,30 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
 import '../enums/manga_source_status.dart';
+
+part 'manga_source.freezed.dart';
 
 /// One relationship between a canonical title and a source.
 ///
 /// Chapters hang off this row, not off the title, because each source has its
 /// own numbering and page list (`docs/DATABASE.md` A3.3).
-final class MangaSource {
-  const MangaSource({
-    required this.id,
-    required this.mangaId,
-    required this.sourceId,
-    required this.sourceMangaKey,
-    this.sourceUrl,
-    this.sourceTitle,
-    this.latestChapterNumber,
-    this.chapterCount,
-    this.status = MangaSourceStatus.ok,
-    this.lastSyncedAt,
-  });
+@freezed
+abstract class MangaSource with _$MangaSource {
+  const factory MangaSource({
+    /// MORI id (UUIDv7 text).
+    required String id,
+    required String mangaId,
+    required String sourceId,
 
-  /// MORI id (UUIDv7 text).
-  final String id;
+    /// The source's own key for this series.
+    required String sourceMangaKey,
+    String? sourceUrl,
 
-  final String mangaId;
-  final String sourceId;
-
-  /// The source's own key for this series.
-  final String sourceMangaKey;
-
-  final String? sourceUrl;
-
-  /// Title as the source spells it.
-  final String? sourceTitle;
-
-  final double? latestChapterNumber;
-  final int? chapterCount;
-  final MangaSourceStatus status;
-  final DateTime? lastSyncedAt;
+    /// Title as the source spells it.
+    String? sourceTitle,
+    double? latestChapterNumber,
+    int? chapterCount,
+    @Default(MangaSourceStatus.ok) MangaSourceStatus status,
+    DateTime? lastSyncedAt,
+  }) = _MangaSource;
 }

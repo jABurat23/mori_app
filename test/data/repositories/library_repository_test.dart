@@ -561,4 +561,21 @@ void main() {
       expect(await library.find(item.manga.id), isNull);
     });
   });
+
+  test('two consecutive library reads are value-equal', () async {
+    final added = await library.add(
+      _addition(
+        chapters: <ChapterDraft>[
+          ChapterDraft(sourceChapterKey: 'c1', numberDisplay: '1', number: 1),
+        ],
+      ),
+    );
+
+    final first = await library.watchLibrary().first;
+    final second = await library.watchLibrary().first;
+
+    expect(first, equals(second));
+    expect(first, hasLength(1));
+    expect(first.single, equals(added));
+  });
 }

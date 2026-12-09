@@ -92,7 +92,7 @@ MORI is a standalone Windows desktop manga/manhwa reader. Local-first, no accoun
 | Database | SQLite + Drift | drift 2.35.4, drift_flutter 0.3.1 |
 | SQLite driver | `sqlite3` — **direct, exact pin** | 3.9.2 (was transitive; direct so `pre_migration_backup.dart` can run `VACUUM INTO` and `connection.dart` can type the raw handle) |
 | HTTP | Dio | 5.11.1 |
-| Models | Freezed 3 + json_serializable | freezed 4.0.3 |
+| Models | Freezed 3 for domain entities, read models and commands; `json_serializable` only for data DTOs | freezed 4.0.3 |
 | Paths / files | `path_provider`, `file_selector`, `archive` | 2.1.6 / 1.1.0 / 4.7.1 |
 | Window | `window_manager` + `flutter_acrylic` | 0.7.2 / 1.1.4 |
 | Icons | Vendored Phosphor fonts (not `phosphor_flutter` pkg) | — |
@@ -504,9 +504,12 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
 - **Safe open** (`AppDatabase.open()`): `%LOCALAPPDATA%\MORI\mori.sqlite` (constant `kDataFolderName`, documented fallback), connection PRAGMAs in `DriftNativeOptions.setup`, pre-open `VACUUM INTO` backup, downgrade refusal (`DatabaseTooNewException`), and 14-day backup pruning that never blocks launch
 - **Schema lock**: `drift_schemas/drift_schema_v1.json` + `test/generated_migrations/` committed; `schema_lock_test.dart` validates a fresh database against v1 with strict `SchemaVerifier` (covers `manga_fts` and its triggers)
 - **Domain + Drift repository layer (0.5.0)**:
-  - `lib/domain/` holds entities, enums, `ReadingProgress`, typed exceptions, read models,
-    the `LibraryAddition` command and four repository interfaces. A test enforces that no
-    domain file imports Flutter, Drift, Dio, `lib/data` or `lib/features`.
+  - `lib/domain/` holds Freezed entities, read models, commands and the plain-data value
+    objects, plus enums, `ReadingProgress`, typed exceptions and four repository
+    interfaces. `ReadingProgress` and `TitleNormalizer` stay hand-written.
+  - A test enforces that no domain file imports Flutter, Drift, Dio, `lib/data` or
+    `lib/features`, and that the only external package import is
+    `package:freezed_annotation/freezed_annotation.dart`.
   - `UuidV7Generator` + `Clock` in `lib/core/utilities/`; repositories take both so writes
     are deterministic in tests.
   - `DriftLibraryRepository`: joined library stream (shelf/favourite filters), transactional
@@ -534,9 +537,22 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
     when it differs), combines library entries without rewriting the kept metadata, and
     deletes the duplicate cover only if nothing else references it.
   - `lib/data/cover_files.dart` deletes unreferenced covers after commit, best effort.
-- Tests: 155 total — includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
-  lock, 70+ repository (including rollback/atomicity), 100,000-id UUIDv7 uniqueness plus
-  strict 1 ms ordering, and the domain purity guard
+- **Freezed domain models (0.5.2)**:
+  - Entities, read models, commands and the plain-data value objects are Freezed classes
+    with value equality, `copyWith`, and `List`/`Map` fields compared by value. Field
+    names, types, nullability and named constructor parameters are unchanged, so every
+    mapper, repository and test compiles as before.
+  - `ReadingProgress` stays hand-written: its constructor validates the page index and
+    fraction, and it already had value equality.
+  - The purity guard allows exactly one package import
+    (`package:freezed_annotation/freezed_annotation.dart`) and is factored into
+    `findDomainViolations(Directory root)`, with synthetic-directory tests for drift,
+    a different Freezed URI, an outward relative import, `dart:ui` and `part` directives.
+  - A repository-level test asserts two consecutive library reads are `==`
+    `List<LibraryItem>` values, so unchanged rows do not force UI rebuilds.
+- Tests: 185 total - includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
+  lock, 70+ repository (including rollback/atomicity), 100,000-id UUIDv7 uniqueness,
+  19 domain equality cases, and 7 domain purity cases
 
 ### Pending
 
@@ -566,7 +582,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (155 passing)
+# Run tests (185 passing)
 flutter test
 
 # Build Windows debug

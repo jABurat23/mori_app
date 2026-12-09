@@ -1,4 +1,20 @@
 ---
+## [0.5.2] - 2026-12-09
+
+### Added
+- Domain equality is covered for every converted class, including list and map value
+  comparison, plus a repository-level check that two unchanged library reads compare
+  equal so the UI does not rebuild needlessly.
+- Builder prompts are archived verbatim under `docs/prompts/` with a documented naming
+  scheme.
+
+### Changed
+- Domain entities, read models, commands and plain-data value objects are Freezed
+  classes with value equality, `copyWith` and collection-aware hashing. Field names,
+  types, nullability and named constructor parameters are unchanged.
+- The domain purity guard allows the Freezed annotation as its single external import
+  and reports violations through a testable `findDomainViolations` helper.
+
 ## [0.5.1] - 2026-12-08
 
 ### Added
