@@ -2,9 +2,9 @@
 
 **Purpose:** Handoff context for a reviewer agent auditing the MORI codebase and database schema.
 **Project:** MORI — standalone Windows desktop manga/manhwa reader (Flutter + Dart)
-**Version:** `0.5.5+1` (`pubspec.yaml`)
-**Git state:** Working tree clean. Run `git log -1` for the latest commit hash.
-**Date generated:** Tue Dec 08 2026
+**Version:** `0.6.0+1` (`pubspec.yaml`)
+**Git state:** Not recorded in this package; use `git status`.
+**Date generated:** Fri Dec 11 2026
 
 ---
 
@@ -171,6 +171,7 @@ lib/
 │   ├── exceptions/                    // MoriDataException + typed failures
 │   ├── read_models/
 │   │   ├── library_item.dart          // manga + entry join result
+│   │   ├── library_card_stats.dart    // primary-link card totals/read/unread
 │   │   ├── sync_result.dart           // inserted / updated / unchanged counts
 │   │   └── duplicate_group.dart       // candidate duplicates + authorsDiffer
 │   ├── repositories/                  // library, chapter, source, manga_merge contracts
@@ -184,9 +185,17 @@ lib/
 │   │                                  // epoch millis, enum storage values)
 │   └── repositories/                  // DriftLibraryRepository, DriftChapterRepository,
 │                                      // DriftSourceRepository, DriftMangaMergeRepository
-└── features/
-    ├── home/presentation/home_screen.dart       // empty state
-    └── library/presentation/library_screen.dart // empty state
+│   ├── dev/demo_data.dart             // MORI_DEMO seeder (debug only)
+│   └── features/
+│       ├── home/presentation/home_screen.dart       // empty state
+│       └── library/
+│           ├── application/library_providers.dart   // tab/sort/search/continue providers
+│           ├── presentation/library_screen.dart     // layout B (grid, rail, tabs)
+│           ├── presentation/library_dialogs.dart    // remove/unlink confirmations, sources
+│           └── presentation/widgets/
+│               ├── library_card.dart                // card + context menu
+│               ├── library_cover.dart               // cover image/tint fallback
+│               └── continue_reading_card.dart       // 260×98 rail card
 ```
 
 **Generated code** (`.g.dart`, `.freezed.dart`) is produced by `build_runner` and is gitignored (not committed).
@@ -616,18 +625,61 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
   - The failure screen shows the reason, the database path in selectable text, and Copy path
     and Quit buttons. Widget tests render both failure kinds and check keyboard focus and no
     overflow at 1100 px width / 150% text scale.
-- Tests: 312 total - includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
+- Tests: 330 total - includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
   lock, 120+ repository (including rollback/atomicity), 100,000-id UUIDv7 uniqueness,
   19 domain equality cases, 7 domain purity cases, 19 `buildFtsMatchQuery` cases, 11
   library-search cases, 10 library sort/unlink/reorder cases, 13 bookmark cases, 11
   history/continue cases, 7 page-cache freshness cases, 11 pure page-cache cases, 5 page
   TTL cases, 19 fetch-cache cases, 2 logger cases, 3 provider cases, 5 startup cases and
-  5 failure-screen widget cases
+  5 failure-screen widget cases, plus 7 card-statistics tests, 2 demo-seeder tests and
+  6 library-screen widget tests (loaded grid/badges, shelf/favourites, search
+  replace/clear, remove confirmation/Cancel/Confirm, unread-vs-total pill, and 1100px/
+  150% no-overflow)
+
+### 0.6.0 — Library screen (layout B)
+
+- **Data:** `LibraryCardStats` (Freezed: `mangaId`, `totalChapters`, `readChapters`,
+  `unreadChapters`, `fractionRead`) and `DriftLibraryRepository.watchCardStats()` — one
+  reactive `customSelect` grouped by source link, then primary-link selection in Dart
+  (most chapters, ties by smallest id). Titles with no links/chapters report 0.
+  `docs/DATABASE.md` §3.13 rule 16 and the §10 cross-source note carry the rule; summing
+  sources is explicitly not implemented.
+- **Providers** (`lib/features/library/application/library_providers.dart`, hand-written
+  Riverpod, no code generation): `libraryItemsProvider` (unfiltered, sorted),
+  `cardStatsProvider`, `continueReadingProvider` (`limit: 20`), `libraryTabProvider` +
+  `LibraryTabNotifier` (reading, planToRead, completed, onHold, dropped, favourites;
+  favourites = every shelf with `isFavorite`), `librarySortProvider` (title,
+  recentlyAdded, recentlyRead; default recentlyRead; no manual order in the UI),
+  `librarySearchProvider` (query text + 250 ms debounce, injectable duration),
+  `librarySearchResultsProvider`, and `readerNavigatorProvider` (default SnackBar +
+  log; interface for the reader).
+- **Screen:** one `CustomScrollView` with a fixed header, Continue Reading rail (260×98),
+  a 40px tab row with exact counts, and a `SliverGrid.extent` grid (120–140px, 18px gaps,
+  120:170 cover). Cards cover default/hover/focus/pressed/selected/disabled/loading/error
+  via tokens and the 2px/4px focus ring; the context menu opens on right click and
+  Menu/Shift+F10 with shelf submenu, favourite toggle, Sources… and a Cancel-focused
+  remove/unlink confirmation. Search replaces the tab view with ranked results and a
+  “N results for “x”” heading; clearing returns to the tab. Empty/loading/error states
+  use `mori_strings.dart` only.
+- **Demo:** `lib/dev/demo_data.dart` seeds ten fictional titles (5–140 chapters, three
+  favourites, two multi-link titles, one fully read, one untouched) through repositories
+  in `%LOCALAPPDATA%\MORI-demo`, idempotent, debug-only via
+  `kDebugMode && const bool.fromEnvironment('MORI_DEMO')`. Release builds cannot reference
+  it. Documented in `AGENTS.md` as
+  `flutter run -d windows --dart-define=MORI_DEMO=true`.
+- **Tests added:** `test/data/repositories/library_card_stats_test.dart` (single link,
+  larger/tie primary link, zero chapters, orphan after unlink, sticky read, reactivity
+  after `setRead`/`saveProgress`), `test/dev/demo_data_test.dart` (idempotent seed, ten
+  titles, three favourites, stats), and `test/widget/library_screen_test.dart` (loaded
+  grid/badges/bars, shelf + favourites filtering, search replace/clear, remove
+  confirmation + Cancel no-op + Confirm removal, unread-vs-total pill, 1100px/150%
+  no-overflow).
 
 ### Pending
 
 - Browse wiring for the repository search
-- Library grid loaded state (currently only empty state)
+- Manual drag reordering (`manual` sort is repository-only; the UI does not offer it)
+- Cross-source card aggregation (design note only; primary link is the 0.6.0 rule)
 - Source adapters: Local Files CBZ/ZIP + MangaDex
 - Reader (vertical + paged, no sidebar/chrome)
 - Bookmark, history and continue-reading screens (data layer exists)

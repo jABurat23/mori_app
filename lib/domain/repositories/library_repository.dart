@@ -1,8 +1,10 @@
 import '../commands/library_addition.dart';
 import '../commands/source_link_addition.dart';
+import '../entities/chapter.dart';
 import '../entities/manga_source.dart';
 import '../enums/library_sort.dart';
 import '../enums/library_status.dart';
+import '../read_models/library_card_stats.dart';
 import '../read_models/library_item.dart';
 
 /// Library reads and writes.
@@ -37,6 +39,33 @@ abstract interface class LibraryRepository {
   /// reset nor renumbered. The UI should pass the full visible order so the
   /// positions stay dense.
   Future<void> reorder(List<String> mangaIdsInOrder);
+
+  /// Per-title chapter counts, keyed by manga id.
+  ///
+  /// One reactive query over `manga_sources`, `chapters` and `chapter_state`.
+  /// Each title is counted from its **primary link** — the link with the most
+  /// chapters, ties broken by the smallest link id — because a title followed
+  /// on two sources does not have twice as many chapters. Titles with no links
+  /// or no chapters are absent (or zero-valued) rather than guessed.
+  ///
+  /// The stream re-emits when any of those tables changes, so read marks and
+  /// progress refresh every card without a manual reload.
+  Stream<Map<String, LibraryCardStats>> watchCardStats();
+
+  /// Every source link of a title, stable order by link id.
+  ///
+  /// The sources dialog uses this for the list and for the chapter count each
+  /// link shows. It does not join the `sources` table: the caller resolves the
+  /// adapter display name through [SourceRepository].
+  Stream<List<MangaSource>> watchLinks(String mangaId);
+
+  /// The first unread chapter of a title's primary link, or `null` when the
+  /// title has no chapters or none is unread.
+  ///
+  /// Used when a card is activated without a Continue Reading entry (a title
+  /// that has never been opened). Ordering follows the primary link's own
+  /// numbers, with unparsed numbers last.
+  Future<Chapter?> firstUnreadChapter(String mangaId);
 
   /// One card, or `null` when the title is not in the library.
   Future<LibraryItem?> find(String mangaId);

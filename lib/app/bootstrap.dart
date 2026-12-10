@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/database/app_database.dart';
@@ -14,6 +17,7 @@ import '../core/utilities/clock.dart';
 import '../core/utilities/single_instance.dart';
 import '../data/repositories/drift_fetch_cache_repository.dart';
 import '../data/repositories/drift_source_repository.dart';
+import '../dev/demo_data.dart';
 import '../domain/repositories/fetch_cache_repository.dart';
 import 'mori_app.dart';
 import 'providers/data_providers.dart';
@@ -21,6 +25,11 @@ import 'shell/window_material.dart';
 import 'startup_failure_app.dart';
 import 'startup_result.dart';
 import 'theme/spacing.dart';
+
+/// Keeps the window's close listener alive for the app's lifetime; a local
+/// would be garbage-collected and the window would close with an open
+/// database. `window_manager` hands back a plain int listener id.
+int? _windowCloseListenerId;
 
 /// Everything that must happen before the first frame.
 ///
@@ -32,7 +41,9 @@ Future<void> bootstrap() async {
 
   // Paths come first because the log directory is one of them; the logger is the
   // first thing that can report a failure in everything after it.
-  final paths = await DataPaths.resolve();
+  final paths = moriDemoEnabled
+      ? await _demoDataPaths()
+      : await DataPaths.resolve();
   await AppLogger.init(logDirectory: paths.logs);
   AppLogger.log.info('MORI starting');
 
@@ -58,6 +69,20 @@ Future<void> bootstrap() async {
   // `show()`: doing so would present an empty window before Flutter has painted.
   switch (startup) {
     case StartupReady(:final database):
+      if (moriDemoEnabled) {
+        try {
+          if (await seedDemoDatabase(database)) {
+            AppLogger.log.info('Demo library seeded into MORI-demo');
+          }
+        } catch (error, stackTrace) {
+          AppLogger.log.severe(
+            'Demo seeding failed; starting with the existing data',
+            error,
+            stackTrace,
+          );
+        }
+      }
+      await _installCloseHook(database);
       runApp(
         ProviderScope(
           overrides: [
@@ -173,4 +198,57 @@ void _configureWindow() {
 
   window.setCornerPreference(WindowCornerPreference.round);
   window.setSize(MoriSpacing.designWindowSize.toNative(), false);
+}
+
+/// Demo builds keep their data in a separate folder so a demo run can never
+/// touch a real library, not even when the user forgets to clear it.
+Future<DataPaths> _demoDataPaths() async {
+  final localAppData = Platform.environment['LOCALAPPDATA'];
+  final fallback =
+      localAppData ?? (await getApplicationSupportDirectory()).path;
+  final root = Directory(p.join(fallback, 'MORI-demo'));
+  await root.create(recursive: true);
+  return DataPaths(root);
+}
+
+/// window_manager 0.7.2 exposes `WindowCloseRequestedEvent` with a deferrable
+/// `EventRequest`. We defer, close the database with a hard timeout, then accept.
+///
+/// A stuck close must never trap the window: on any failure we accept anyway and
+/// let the OS reap the process. The trade-off is a database that may not have
+/// closed cleanly after a hang, which SQLite recovers from on the next open.
+Future<void> _installCloseHook(AppDatabase database) async {
+  final Window? window;
+  try {
+    window = WindowManager.instance.getCurrent();
+  } catch (error, stackTrace) {
+    AppLogger.log.warning(
+      'No native window; skipping the close hook',
+      error,
+      stackTrace,
+    );
+    return;
+  }
+  if (window == null) {
+    return;
+  }
+
+  final existing = _windowCloseListenerId;
+  if (existing != null) window.removeListener(existing);
+  _windowCloseListenerId = window.addListener((event) async {
+    if (event is! WindowCloseRequestedEvent) return;
+    final decision = event.request.defer();
+    if (decision == null) return;
+    try {
+      await database.close().timeout(const Duration(seconds: 2));
+      decision.accept();
+    } catch (error, stackTrace) {
+      AppLogger.log.warning(
+        'Database close failed; accepting close anyway',
+        error,
+        stackTrace,
+      );
+      decision.accept();
+    }
+  });
 }

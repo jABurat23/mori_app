@@ -5,6 +5,7 @@ import '../../core/utilities/clock.dart';
 import '../../core/utilities/id_generator.dart';
 import '../../domain/commands/library_addition.dart';
 import '../../domain/commands/source_link_addition.dart';
+import '../../domain/entities/chapter.dart';
 import '../../domain/entities/library_entry.dart';
 import '../../domain/entities/manga.dart';
 import '../../domain/entities/manga_source.dart';
@@ -12,12 +13,14 @@ import '../../domain/enums/library_sort.dart';
 import '../../domain/enums/library_status.dart';
 import '../../domain/exceptions/entity_not_found_exception.dart';
 import '../../domain/exceptions/library_entry_exists_exception.dart';
+import '../../domain/read_models/library_card_stats.dart';
 import '../../domain/read_models/library_item.dart';
 import '../../domain/repositories/library_repository.dart';
 import '../../domain/value_objects/title_normalizer.dart';
 import '../chapter_writer.dart';
 import '../cover_files.dart';
 import '../fts_query.dart';
+import '../mappers/chapter_mapper.dart';
 import '../mappers/library_mapper.dart';
 import '../mappers/manga_mapper.dart';
 import '../mappers/manga_source_mapper.dart';
@@ -125,6 +128,138 @@ final class DriftLibraryRepository implements LibraryRepository {
       ..where(_db.libraryEntries.mangaId.equals(mangaId));
     final row = await query.getSingleOrNull();
     return row == null ? null : _itemFrom(row);
+  }
+
+  @override
+  Stream<Map<String, LibraryCardStats>> watchCardStats() {
+    // One query, one emission per relevant write. The primary link is chosen in
+    // Dart because "most chapters, then smallest link id" is not worth a
+    // window function and keeps the rule visible next to the rule in DATABASE.md.
+    return _db
+        .customSelect(
+          'SELECT le.manga_id AS manga_id, '
+          'ms.id AS link_id, '
+          'COUNT(c.id) AS total, '
+          'COALESCE(SUM(cs.is_read), 0) AS read '
+          'FROM library_entries le '
+          'LEFT JOIN manga_sources ms ON ms.manga_id = le.manga_id '
+          'LEFT JOIN chapters c ON c.manga_source_id = ms.id '
+          'LEFT JOIN chapter_state cs ON cs.chapter_id = c.id '
+          'GROUP BY le.manga_id, ms.id',
+          readsFrom: {
+            _db.libraryEntries,
+            _db.mangaSources,
+            _db.chapters,
+            _db.chapterState,
+          },
+        )
+        .watch()
+        .map(_statsByManga);
+  }
+
+  /// Collapses per-link counts into one card stats entry per title.
+  ///
+  /// A title with no links never appears: it has nothing to count. A link with
+  /// no chapters contributes a zero-total row, so it still wins the "primary"
+  /// slot only if it is the title's only link.
+  Map<String, LibraryCardStats> _statsByManga(List<QueryRow> rows) {
+    final primary = <String, _LinkCounts>{};
+    for (final row in rows) {
+      final mangaId = row.read<String>('manga_id');
+      // A title with no source link has a null link id and a zero row; it must
+      // still be reported as 0 rather than dropped. It loses any tie to a real
+      // link, which has an id.
+      final rawLinkId = row.read<String?>('link_id');
+      final linkId = rawLinkId ?? '~';
+      final total = row.read<int>('total');
+      final read = row.read<int>('read');
+      final existing = primary[mangaId];
+      if (existing == null ||
+          total > existing.total ||
+          (total == existing.total && linkId.compareTo(existing.linkId) < 0)) {
+        primary[mangaId] = _LinkCounts(
+          linkId: linkId,
+          total: total,
+          read: read,
+        );
+      }
+    }
+    return <String, LibraryCardStats>{
+      for (final entry in primary.entries)
+        entry.key: LibraryCardStats(
+          mangaId: entry.key,
+          totalChapters: entry.value.total,
+          readChapters: entry.value.read,
+        ),
+    };
+  }
+
+  @override
+  Stream<List<MangaSource>> watchLinks(String mangaId) {
+    final query = _db.select(_db.mangaSources)
+      ..where((t) => t.mangaId.equals(mangaId));
+    return query.watch().map((rows) {
+      final links = <MangaSource>[for (final row in rows) row.toEntity()];
+      links.sort((a, b) => a.id.compareTo(b.id));
+      return links;
+    });
+  }
+
+  @override
+  Future<Chapter?> firstUnreadChapter(String mangaId) async {
+    final links = await watchLinks(mangaId).first;
+    if (links.isEmpty) {
+      return null;
+    }
+    final primaryId = await _primaryLinkId(mangaId);
+    final rows = await _db
+        .customSelect(
+          'SELECT id FROM chapters '
+          'WHERE manga_source_id = ? '
+          'AND NOT EXISTS ('
+          '  SELECT 1 FROM chapter_state cs '
+          '  WHERE cs.chapter_id = chapters.id AND cs.is_read = 1'
+          ') '
+          'ORDER BY number IS NULL, number ASC, id ASC LIMIT 1',
+          variables: <Variable<String>>[Variable<String>(primaryId)],
+          readsFrom: {_db.chapters, _db.chapterState},
+        )
+        .get();
+    if (rows.isEmpty) {
+      return null;
+    }
+    final chapter = await (_db.select(
+      _db.chapters,
+    )..where((t) => t.id.equals(rows.first.read<String>('id')))).getSingle();
+    return chapter.toEntity();
+  }
+
+  /// Picks the primary link id from actual chapter counts, tie-broken by id.
+  ///
+  /// Counts come from the rows, not `manga_sources.chapter_count`, which the
+  /// source supplies and can lag the table.
+  Future<String> _primaryLinkId(String mangaId) async {
+    final rows = await _db
+        .customSelect(
+          'SELECT ms.id AS link_id, COUNT(c.id) AS total '
+          'FROM manga_sources ms '
+          'LEFT JOIN chapters c ON c.manga_source_id = ms.id '
+          'WHERE ms.manga_id = ? '
+          'GROUP BY ms.id',
+          variables: <Variable<String>>[Variable<String>(mangaId)],
+          readsFrom: {_db.mangaSources, _db.chapters},
+        )
+        .get();
+    if (rows.isEmpty) {
+      throw StateError('No source link for manga $mangaId');
+    }
+    rows.sort((a, b) {
+      final byTotal = b.read<int>('total').compareTo(a.read<int>('total'));
+      return byTotal != 0
+          ? byTotal
+          : a.read<String>('link_id').compareTo(b.read<String>('link_id'));
+    });
+    return rows.first.read<String>('link_id');
   }
 
   @override
@@ -329,6 +464,11 @@ final class DriftLibraryRepository implements LibraryRepository {
         return null;
       }
 
+      // Delete the library entry explicitly: the manga delete orphans it, and
+      // the watch stream observes libraryEntries, so the UI must see the change.
+      await (_db.delete(
+        _db.libraryEntries,
+      )..where((t) => t.mangaId.equals(mangaId))).go();
       await (_db.delete(_db.manga)..where((t) => t.id.equals(mangaId))).go();
       return row.coverPath;
     });
@@ -405,4 +545,17 @@ final class DriftLibraryRepository implements LibraryRepository {
       throw EntityNotFoundException('library entry', mangaId);
     }
   }
+}
+
+/// One link's contribution to a title's card counts.
+class _LinkCounts {
+  const _LinkCounts({
+    required this.linkId,
+    required this.total,
+    required this.read,
+  });
+
+  final String linkId;
+  final int total;
+  final int read;
 }

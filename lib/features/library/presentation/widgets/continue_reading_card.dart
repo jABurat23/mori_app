@@ -1,0 +1,149 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../app/theme/mori_colors.dart';
+import '../../../../app/theme/motion.dart';
+import '../../../../domain/read_models/continue_entry.dart';
+import '../../../../domain/read_models/library_card_stats.dart';
+import '../../../../shared/widgets/mori_focus_ring.dart';
+import 'library_cover.dart';
+
+/// One Continue Reading card: 260x98, radius 10, 1px border, 10 padding.
+///
+/// The meta line depends on whether the entry resumes a chapter or offers the
+/// next one. `isNext` entries carry no position, so their bar is hidden.
+class ContinueReadingCard extends StatefulWidget {
+  const ContinueReadingCard({
+    super.key,
+    required this.entry,
+    this.stats,
+    required this.onTap,
+  });
+
+  final ContinueEntry entry;
+  final LibraryCardStats? stats;
+  final VoidCallback onTap;
+
+  @override
+  State<ContinueReadingCard> createState() => _ContinueReadingCardState();
+}
+
+class _ContinueReadingCardState extends State<ContinueReadingCard> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focusVisible = false;
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  String get _chapterLabel {
+    final display = widget.entry.chapterNumberDisplay;
+    return RegExp(r'^\d').hasMatch(display) ? 'Ch. $display' : display;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).mori;
+    final entry = widget.entry;
+    final stats = widget.stats;
+
+    final String meta;
+    if (entry.isNext) {
+      final unread = stats?.unreadChapters ?? 0;
+      meta = unread > 0
+          ? 'Next: $_chapterLabel · $unread unread'
+          : 'Next: $_chapterLabel';
+    } else {
+      final page = (entry.resumePageIndex ?? 0) + 1;
+      meta = '$_chapterLabel · page $page';
+    }
+
+    return Focus(
+      focusNode: _focusNode,
+      onFocusChange: (hasFocus) => setState(() => _focusVisible = hasFocus),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
+          child: MoriFocusRing(
+            visible: _focusVisible,
+            borderRadius: BorderRadius.circular(10),
+            child: AnimatedContainer(
+              duration: _pressed ? MoriMotion.press : MoriMotion.hover,
+              curve: Curves.easeOut,
+              height: 98,
+              width: 260,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: _pressed
+                    ? colors.surfaceSelected
+                    : (_hovered ? colors.surfaceHover : colors.surfaceRaised),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.border),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  LibraryCover(
+                    title: entry.mangaTitle,
+                    coverPath: entry.coverPath,
+                    width: 52,
+                    height: 76,
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          entry.mangaTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(
+                                fontWeight: FontWeight.w500,
+                                color: colors.onSurface,
+                              ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          meta,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: colors.onSurfaceMuted),
+                        ),
+                        const SizedBox(height: 8),
+                        if (entry.isNext)
+                          const SizedBox(height: 4)
+                        else
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              value: entry.progressFraction,
+                              minHeight: 4,
+                              color: colors.accent,
+                              backgroundColor: colors.surfaceSunken,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

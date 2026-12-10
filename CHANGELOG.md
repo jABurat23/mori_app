@@ -1,4 +1,39 @@
 ---
+
+## [0.6.0] - 2026-12-11
+
+### Added
+
+- The Library screen (layout B): a fixed header with search and sort, a Continue Reading
+  rail (260x98), a six-shelf tab row with exact counts, and a virtualised grid of
+  120-140px cards with unread/favourite badges, progress bars and cover fallbacks.
+- `LibraryCardStats` and `DriftLibraryRepository.watchCardStats()`: per-title counts from
+  the primary link only (most chapters, ties by smallest link id), reactive to read and
+  progress writes. Cross-source aggregation is a documented future note, not a sum.
+- A context menu on every card (right click or Menu/Shift+F10) with a shelf submenu,
+  favourite toggle, Sources dialog and a Cancel-focused confirmation before
+  remove/unlink; failures show a SnackBar and are logged.
+- Hand-written Riverpod providers for library items, card stats, Continue Reading, tabs,
+  sorts, debounced search (250 ms) and the reader navigator; search replaces the tab view
+  with ranked results and clears back to the tab.
+- A debug-only `MORI_DEMO` seeder in `%LOCALAPPDATA%\MORI-demo`, seeded through the
+  repositories and idempotent, plus a window-close hook that closes the database with a
+  short timeout and never traps the window.
+- Tests: 7 card-statistics, 2 demo-seeder and 6 library-screen widget tests.
+
+### Changed
+
+- `LibraryRepository`/`DriftLibraryRepository` expose `watchCardStats`, `watchLinks` and
+  `watchContinueReading(limit)`; removing a title now deletes its library entry explicitly
+  so the library stream re-emits and the grid updates.
+- `library_screen.dart` no longer has the temporary debug search override.
+
+### Fixed
+
+- Remove from library now reflects in the UI immediately instead of leaving a stale card.
+- The tab row scrolls horizontally at narrow widths instead of overflowing; the header and
+  grid hold at 1100px with 150% text scale.
+
 ## [0.5.5] - 2026-12-10
 
 ### Added

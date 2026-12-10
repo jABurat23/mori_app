@@ -322,6 +322,37 @@ layout so nothing jumps on load.
 Required on: all collapsed-sidebar icons, all icon-only buttons, all truncated titles.
 Delay 400ms, `elevation.2`, `radius.sm`, 12px.
 
+### Library screen (layout B)
+
+The Library is the main browsing surface: a fixed header, a Continue Reading rail, a shelf
+tab row, and one virtualised grid. Measurements below are targets from the mockup; where a
+token in this document disagrees with a number here, **this document wins** and the code
+uses the token.
+
+- Page padding 24. Header row 44 high: `Library` (h1, 22/600) left; a 220×36 search field
+  (radius 8, clear button when non-empty, `Esc` clears) and a 36-high sort button
+  (`Sort: Recently read`) with three menu entries. `Ctrl+F` focuses search.
+- Continue Reading: a horizontal rail of 260×98 cards (radius 10, 1px border, padding 10,
+  gap 16), cover thumb 52×76 (radius 8), title truncated to one line, a meta line and a
+  4px progress bar. Hidden when there is nothing to continue.
+- Tabs: 40 high, 12 below the rail, 1px bottom border, gap 24, counts per shelf.
+  Selected = primary text, 600, 2px accent underline. Left/Right move focus between tabs.
+- Grid: 16 below the tabs, `SliverGrid.extent` with 120–140px cards, 18px gaps,
+  120:170 cover, radius 8, one-line title with a full-title tooltip. Cover badges: unread
+  pill (top-right, 22 high, accent background/dark text, `99+` above 99, hidden at 0),
+  favourite star (top-left), and a 4px progress bar at the bottom edge (hidden with 0
+  chapters). Missing cover = flat tint from `cover_color` (neutral when null) with a large
+  faint first letter.
+- The header stays fixed; everything below scrolls together in one `CustomScrollView`.
+- States: loaded, empty (library / shelf / no search hits), loading (skeleton cover blocks
+  and one skeleton continue card, no animation under reduced motion), and error (message +
+  Try again, which invalidates the providers). Cards are focusable, hover/press/focus
+  styled, and activate with Enter/Space; the context menu opens on right click or the
+  Menu/Shift+F10 key, and destructive actions require a Cancel-focused confirmation.
+- Search with a non-empty query replaces the tab view with ranked results across the whole
+  library (ignoring tab and sort) under `N results for “x”`; clearing returns to the tab.
+  Neither the tab nor the sort is persisted in 0.6.0.
+
 ---
 
 ## 9. Keyboard

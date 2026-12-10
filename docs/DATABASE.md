@@ -508,6 +508,15 @@ not suggestions; the tests under `test/data/repositories/` assert them.
     read chapter with nothing after it stays on itself. Chapters with no parsed number are
     never treated as next, and titles without a library entry are excluded. The shelf is
     ordered by `read_at DESC` and capped by `limit`.
+16. **Card statistics use the primary link only.** `LibraryRepository.watchCardStats()`
+    returns one `LibraryCardStats` per library title: total/read chapters from the single
+    `manga_sources` row with the most chapters (ties: the smallest link id), counted with
+    `LEFT JOIN chapters` and `LEFT JOIN chapter_state`. It never sums across sources — a
+    series followed on two sources is one card with two independent chapter lists, so a sum
+    would double-count. A title with no links or no chapters reports 0. The per-link counts
+    come from one `customSelect` grouped by link, and the primary link is chosen in Dart so
+    the tie rule is explicit; the stream re-emits when `manga_sources`, `chapters`,
+    `chapter_state` or `library_entries` changes.
 
 ---
 
@@ -733,3 +742,12 @@ read chapter number" in the DAO as the max `number` over all `chapter_state` row
 let the UI suggest "continue from ch. 50?" without silently marking chapters read —
 numbering schemes differ between sources, so chapter numbers are not directly comparable.
 Do not copy `chapter_state` rows across sources; each source's progress is independent.
+
+### Cross-source aggregation for card counts (not implemented)
+
+Card totals deliberately do **not** sum `manga_sources` for a title: the same series on two
+sources can share chapters, so a sum would overcount. The 0.6.0 rule is the primary link
+only (most chapters, ties by smallest id), and a title with no links reports 0. A future
+cross-source total would need a dedupe rule for overlapping chapters (e.g. a shared
+`source_manga_key` or a user-chosen canonical source) and a migration note; until then the
+DAO rule and `docs/DATABASE.md` §3.13 rule 16 stand. This is a design note, not a query.

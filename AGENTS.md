@@ -269,6 +269,17 @@ Rules:
 - Assert `PRAGMA foreign_keys` is on and FTS5 is available in a startup test.
 - Do not mock Drift. An in-memory database is faster to write and catches what mocks miss.
 
+### Debug-only demo data
+
+`MORI_DEMO` seeds a fictional ten-title library in `%LOCALAPPDATA%\MORI-demo`, never the
+real data root, and is compiled out of release builds (`kDebugMode &&
+const bool.fromEnvironment('MORI_DEMO')`). Seeding goes through the repositories and is
+idempotent (a second seed changes nothing). Run it with:
+
+```powershell
+flutter run -d windows --dart-define=MORI_DEMO=true
+```
+
 ---
 
 ## 9. Do not

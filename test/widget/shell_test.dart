@@ -5,6 +5,10 @@ import 'package:mori/app/mori_app.dart';
 import 'package:mori/app/shell/mori_destination.dart';
 import 'package:mori/app/shell/sidebar/mori_sidebar.dart';
 import 'package:mori/app/theme/spacing.dart';
+import 'package:mori/domain/read_models/continue_entry.dart';
+import 'package:mori/domain/read_models/library_card_stats.dart';
+import 'package:mori/domain/read_models/library_item.dart';
+import 'package:mori/features/library/application/library_providers.dart';
 
 /// Pumps the whole app at a given logical window size.
 ///
@@ -18,7 +22,22 @@ Future<void> _pumpApp(
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
 
-  await tester.pumpWidget(const ProviderScope(child: MoriApp()));
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        libraryItemsProvider.overrideWith(
+          (ref) => Stream.value(const <LibraryItem>[]),
+        ),
+        cardStatsProvider.overrideWith(
+          (ref) => Stream.value(const <String, LibraryCardStats>{}),
+        ),
+        continueReadingProvider.overrideWith(
+          (ref) => Stream.value(const <ContinueEntry>[]),
+        ),
+      ],
+      child: const MoriApp(),
+    ),
+  );
   await tester.pumpAndSettle();
 }
 
