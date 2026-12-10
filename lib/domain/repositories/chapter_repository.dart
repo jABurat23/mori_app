@@ -2,6 +2,7 @@ import '../entities/chapter.dart';
 import '../entities/chapter_progress.dart';
 import '../entities/reader_page.dart';
 import '../read_models/sync_result.dart';
+import '../value_objects/page_cache_status.dart';
 import '../value_objects/reading_progress.dart';
 
 /// Chapter lists, progress and resolved pages.
@@ -55,6 +56,13 @@ abstract interface class ChapterRepository {
 
   /// Resolved pages, ordered by index.
   Future<List<ReaderPage>> pagesFor(String chapterId);
+
+  /// Whether the stored page list can still be trusted.
+  ///
+  /// Applies the source's page TTL (`sources.config.pageUrlTtlMinutes`,
+  /// default 15 minutes) and never ages out local files. Throws
+  /// `EntityNotFoundException` for an unknown chapter.
+  Future<PageCacheStatus> pageCacheStatus(String chapterId);
 
   /// Replaces the page list for a chapter atomically.
   ///

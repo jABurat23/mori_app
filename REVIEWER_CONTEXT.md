@@ -482,7 +482,7 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
 
 ## 6. What's Done vs Pending
 
-### Done (commits `0.1.0` → `0.5.1`)
+### Done (versions `0.1.0` → `0.5.4`)
 
 - Docs: `docs/DESIGN.md`, `docs/DATABASE.md`, `docs/SOURCES.md`, `AGENTS.md`, `CHANGELOG.md`
 - Flutter Windows project scaffolded, 21 pinned deps
@@ -570,10 +570,30 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
     string to a parameterised `manga_fts MATCH`, orders by rank and returns library cards
     only.
   - `ensureBuiltinSources` wraps its find/insert loop in one transaction.
-- Tests: 230 total - includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
-  lock, 80+ repository (including rollback/atomicity), 100,000-id UUIDv7 uniqueness,
+- **Reader-side data (0.5.4)**:
+  - `DriftBookmarkRepository`: `add` is idempotent per `(chapterId, pageIndex)` (the schema
+    has no unique index), updates only the supplied note/thumbnail values, validates the
+    page index and the chapter, and `watchForManga` joins `chapters` → `manga_sources`
+    newest first. Deleting a chapter, or unlinking its source, cascades its bookmarks.
+  - `DriftHistoryRepository`: `watchRecent` and `watchContinueReading` read the
+    `reading_history` view. Continue Reading returns one row per library title — resuming
+    an unread chapter, advancing to a higher-numbered chapter in the same link, or staying
+    on a finished last chapter — ordered by the latest touch. There is deliberately no
+    clear-history method: the view is derived from `chapter_state`.
+  - `pageCacheStatus` (pure) plus `ChapterRepository.pageCacheStatus(chapterId)`: `missing`
+    without pages, `stale` on a page-count mismatch or when the chapter is newer than its
+    oldest page, never stale for age on local sources, otherwise stale at the source TTL
+    (`sources.config.pageUrlTtlMinutes`, default 15 minutes; bad config falls back).
+  - `DriftFetchCacheRepository`: bodies up to 64 KiB of valid UTF-8 inline, larger or binary
+    bodies under `cache/http`, and an ordered sweep (expired rows, orphan `.bin` files,
+    dangling rows, oldest-first eviction under a 256 MiB cap) that never follows a
+    `body_path` outside the cache directory.
+- Tests: 295 total - includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
+  lock, 120+ repository (including rollback/atomicity), 100,000-id UUIDv7 uniqueness,
   19 domain equality cases, 7 domain purity cases, 19 `buildFtsMatchQuery` cases, 10
-  library-search cases, and 10 library sort/unlink/reorder cases
+  library-search cases, 10 library sort/unlink/reorder cases, 13 bookmark cases, 11
+  history/continue cases, 7 page-cache freshness cases, 11 pure page-cache cases, 5 page
+  TTL cases, and 18 fetch-cache cases
 
 ### Pending
 
@@ -581,7 +601,7 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
 - Library grid loaded state (currently only empty state)
 - Source adapters: Local Files CBZ/ZIP + MangaDex
 - Reader (vertical + paged, no sidebar/chrome)
-- Progress + history features
+- Bookmark, history and continue-reading screens (data layer exists)
 - Backup/restore (`.moribackup` zip format)
 - Geist/Geist Mono font bundling
 - `MoriShape` continuous corners (currently `BorderRadius` stopgap)
@@ -603,7 +623,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (230 passing)
+# Run tests (295 passing)
 flutter test
 
 # Build Windows debug

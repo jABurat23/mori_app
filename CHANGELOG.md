@@ -1,4 +1,18 @@
 ---
+## [0.5.4] - 2026-12-10
+
+### Added
+- Save a bookmark on any page, with an optional note and thumbnail. Re-saving the same page
+  updates it instead of creating a duplicate, and a title's bookmarks are listed newest
+  first across every source.
+- Reading history lists every chapter you have touched, and Continue Reading shows one card
+  per library title: resume an unfinished chapter or jump to the next chapter once the
+  current one is finished.
+- Cached page links are reused only while they are fresh. Sources get a 15-minute lifetime
+  by default and can override it; local files never expire.
+- A disk-backed cache for source responses, with an orderly cleanup that removes expired
+  entries, orphaned files and broken rows, then keeps the whole cache under 256 MiB.
+
 ## [0.5.3] - 2026-12-09
 
 ### Added

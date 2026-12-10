@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../../core/database/app_database.dart';
@@ -6,13 +8,17 @@ import '../../core/utilities/id_generator.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/chapter_progress.dart';
 import '../../domain/entities/reader_page.dart';
+import '../../domain/enums/source_kind.dart';
 import '../../domain/exceptions/entity_not_found_exception.dart';
 import '../../domain/read_models/sync_result.dart';
 import '../../domain/repositories/chapter_repository.dart';
+import '../../domain/value_objects/page_cache_status.dart' as page_cache;
+import '../../domain/value_objects/page_cache_ttl.dart';
 import '../../domain/value_objects/reading_progress.dart';
 import '../chapter_writer.dart';
 import '../mappers/chapter_mapper.dart';
 import '../mappers/chapter_progress_mapper.dart';
+import '../mappers/date_time_mapper.dart';
 import '../mappers/reader_page_mapper.dart';
 
 /// Drift-backed [ChapterRepository].
@@ -156,6 +162,34 @@ final class DriftChapterRepository implements ChapterRepository {
   }
 
   @override
+  Future<page_cache.PageCacheStatus> pageCacheStatus(String chapterId) async {
+    final chapter = await _chapterOrThrow(chapterId);
+    final pages = await pagesFor(chapterId);
+
+    final link = await (_db.select(
+      _db.mangaSources,
+    )..where((t) => t.id.equals(chapter.mangaSourceId))).getSingleOrNull();
+    final source = link == null
+        ? null
+        : await (_db.select(
+            _db.sources,
+          )..where((t) => t.id.equals(link.sourceId))).getSingleOrNull();
+
+    return page_cache.pageCacheStatus(
+      pages: pages,
+      chapterFetchedAt: dateTimeFromEpochMillis(chapter.fetchedAt),
+      chapterPageCount: chapter.pageCount,
+      // A missing link or source means the schema's FK is already broken; the
+      // conservative default keeps the reader working instead of throwing.
+      sourceKind: source == null
+          ? SourceKind.builtin
+          : SourceKind.parse(source.kind),
+      ttl: pageUrlTtlFromConfig(_configOf(source)),
+      now: clock.now(),
+    );
+  }
+
+  @override
   Future<void> replacePages(String chapterId, List<ReaderPage> pages) {
     final seenIndexes = <int>{};
     for (final page in pages) {
@@ -260,6 +294,26 @@ final class DriftChapterRepository implements ChapterRepository {
     if (updated == 0) {
       throw EntityNotFoundException('page', '$chapterId:$pageIndex');
     }
+  }
+
+  /// Adapter config as a map. Invalid JSON — which the schema's `CHECK
+  /// (json_valid(config))` should make impossible — falls back to an empty map
+  /// so the default page TTL applies instead of throwing in the reader path.
+  static Map<String, Object?> _configOf(SourceData? source) {
+    if (source == null) {
+      return const <String, Object?>{};
+    }
+    try {
+      final decoded = jsonDecode(source.config);
+      if (decoded is Map<String, dynamic>) {
+        return <String, Object?>{
+          for (final entry in decoded.entries) entry.key: entry.value,
+        };
+      }
+    } on FormatException {
+      // Fall through to the default config.
+    }
+    return const <String, Object?>{};
   }
 
   Future<ChapterData> _chapterOrThrow(String chapterId) async {

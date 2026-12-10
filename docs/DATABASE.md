@@ -206,6 +206,22 @@ URL at an index is unchanged, the stored `width`/`height`/`byte_size` survive; w
 URL changes, those values describe the old image and are cleared. `setPageDimensions`
 records a measurement after the image loads and rejects non-positive values.
 
+**Freshness** is decided by the pure `pageCacheStatus` function
+(`lib/domain/value_objects/page_cache_status.dart`), exposed as
+`ChapterRepository.pageCacheStatus(chapterId)`:
+
+- no rows → `missing`;
+- a known `chapters.page_count` that disagrees with the row count → `stale`;
+- `chapters.fetched_at` newer than the oldest `pages.fetched_at` → `stale`;
+- a `local` source never ages out (its URLs are file paths, not expiring links); the count
+  and fetched-at rules still apply;
+- otherwise `now - oldest fetched_at >= ttl` → `stale`, and `fresh` before that.
+
+The TTL comes from `sources.config.pageUrlTtlMinutes`, a positive whole number of minutes,
+defaulting to **15 minutes**. A missing, non-numeric, non-positive or fractional value,
+and invalid config JSON, all fall back to 15. A page without `fetched_at` is ignored when
+finding the oldest; stored rows always have one because `replacePages` stamps it.
+
 ### 3.6 `library_entries` — one per manga, not per source
 
 ```sql
@@ -329,6 +345,29 @@ CREATE TABLE source_fetch_cache (
 );
 ```
 
+`cache_key` is supplied by the caller. The cache layer never hashes, so the key format
+(for example `sha256(source_id + delimiter + method + delimiter + url + delimiter + body)`)
+is defined when the source adapter layer is built; the repository only requires a plain
+file name stem and rejects separators, `..` and drive colons.
+
+**Storage.** A body of at most 64 KiB that decodes as UTF-8 goes into `body_inline`.
+Everything else is written to `<data root>/cache/http/<cache_key>.bin` and only the file
+name is stored in `body_path`. The file is written before the row; a failed row write
+deletes the new file, and a replaced file is deleted after the row commits.
+
+**Sweep** (`sweep(maxBytes = 256 MiB)`) runs four passes in this order:
+
+1. delete rows with `expires_at < now`, with their files;
+2. delete `.bin` files in the cache directory that no row references;
+3. delete rows whose `body_path` file is missing;
+4. if the referenced files still exceed `maxBytes`, evict the oldest rows by `fetched_at`
+   (with their files) until the total is at or under the cap.
+
+**Safety.** `body_path` is untrusted. Only a plain `.bin` file name is ever joined to the
+cache directory. A value containing a path separator, `..` or a drive colon is dangling:
+it is never read or followed, and only its row is deleted. Files that do not end in
+`.bin` are never deleted.
+
 ### 3.12 `app_meta`
 
 ```sql
@@ -347,8 +386,9 @@ The repository layer (`lib/data/repositories/`) is the only writer. These are in
 not suggestions; the tests under `test/data/repositories/` assert them.
 
 1. **One transaction per user action.** `add`, `linkSource`, `upsertChapters`,
-   `saveProgress`, `setRead`, `replacePages`, `unlinkSource`, `reorder`, `merge` and
-   `ensureBuiltinSources` each open one transaction. Partial rows are never observable.
+   `saveProgress`, `setRead`, `replacePages`, `unlinkSource`, `reorder`, `merge`,
+   `ensureBuiltinSources`, `BookmarkRepository.add` and every fetch-cache write and sweep
+   pass each open one transaction. Partial rows are never observable.
    The shared chapter writer runs inside the caller's transaction, so the title, source
    record, chapters, stats and library entry commit or roll back together.
 2. **Source metadata upserts never touch `enabled` or `installed_at`.** Reinstalling or
@@ -422,6 +462,29 @@ not suggestions; the tests under `test/data/repositories/` assert them.
    `added_at DESC` then id. `reorder` rewrites `sort_order` to 0..n-1 in one transaction
    and throws `EntityNotFoundException`, writing nothing, when any id has no library
    entry.
+13. **Bookmarks are unique per `(chapter_id, page_index)` by repository rule.** The schema
+    has no unique index, so `BookmarkRepository.add` looks the pair up inside its
+    transaction: it updates the stored note/thumbnail only for supplied values and returns
+    the existing row, or inserts a new one. The chapter must exist
+    (`EntityNotFoundException`), `page_index` must be >= 0 (`ArgumentError`), and a title's
+    bookmarks are read through `chapters` → `manga_sources`. A chapter's bookmarks are
+    ordered by page index; a title's are `created_at DESC, id DESC`. Deleting a chapter —
+    directly or through `unlinkSource`/`remove` — cascades its bookmarks. `remove` is
+    idempotent; `updateNote` throws for an unknown id.
+14. **History is read-only and derived.** `HistoryRepository.watchRecent` and
+    `watchContinueReading` read the `reading_history` view joined with `manga`, `chapters`
+    and, for the shelf, `library_entries`. They never write. `watchRecent` returns every
+    touched chapter ordered by `read_at DESC, chapter_id ASC`. **There is no
+    clear-history method**: the rows behind the view are `chapter_state`, so deleting
+    history would erase read marks. A clear button needs a separate append-only timeline
+    table and a schema version first.
+15. **Continue Reading is one row per library title.** From the title's most recently
+    touched chapter (`read_at DESC, chapter_id ASC`), an unread chapter resumes with its
+    stored page and fraction; a read chapter that has a later chapter with a higher number
+    in the same source link points at that chapter (`isNext = true`, no resume position); a
+    read chapter with nothing after it stays on itself. Chapters with no parsed number are
+    never treated as next, and titles without a library entry are excluded. The shelf is
+    ordered by `read_at DESC` and capped by `limit`.
 
 ---
 
