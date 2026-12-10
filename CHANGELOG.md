@@ -1,4 +1,20 @@
 ---
+## [0.5.5] - 2026-12-10
+
+### Added
+- MORI now wires the database and every repository through Riverpod providers, so screens
+  read data from one open database instead of building their own.
+- If the library cannot be opened, MORI shows a small failure screen with the reason, the
+  database path, and Copy path and Quit buttons instead of a blank window.
+- Logs live in the same data folder as the library database (`<root>\logs`), still rotated
+  daily and kept for seven days.
+
+### Changed
+- Library search returns the number of results you ask for, even when matching titles that
+  are not in your library rank above the ones that are.
+- Cache cleanup leaves files written in the last ten minutes alone, so a response being
+  saved is never deleted mid-write.
+
 ## [0.5.4] - 2026-12-10
 
 ### Added

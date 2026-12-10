@@ -39,6 +39,20 @@ folder.
 or on a non-Windows platform, the data root falls back to
 `getApplicationSupportDirectory()`. Everything below is relative to that root either way.
 
+**Data root layout.** `DataPaths` (`lib/core/database/connection.dart`) is the single
+source for every path. Nothing else may hardcode a folder name under the root:
+
+| Path | Purpose |
+|---|---|
+| `<root>/mori.sqlite` | The library database (`DataPaths.databaseFile`) |
+| `<root>/backups/` | Pre-migration copies (`pre-migration-v<from>.db`) |
+| `<root>/cache/http/` | Disk-backed source response bodies (`FetchCacheRepository`) |
+| `<root>/logs/` | Rotating local logs (`mori-YYYY-MM-DD.log`, 7-day retention) |
+
+The logger used to write under the Roaming app-support directory. Those old files are
+deliberately left in place — nothing moves or deletes them — and new logs are written
+under `<root>/logs`.
+
 Connection-level PRAGMAs run in the `DriftNativeOptions.setup` callback
 (`applyConnectionPragmas` in `lib/core/database/connection.dart`), before Drift opens
 the database and before migrations:
@@ -355,10 +369,14 @@ Everything else is written to `<data root>/cache/http/<cache_key>.bin` and only 
 name is stored in `body_path`. The file is written before the row; a failed row write
 deletes the new file, and a replaced file is deleted after the row commits.
 
-**Sweep** (`sweep(maxBytes = 256 MiB)`) runs four passes in this order:
+**Sweep** (`sweep(maxBytes = 256 MiB, orphanGrace = 10 minutes)`) runs four passes in
+this order:
 
 1. delete rows with `expires_at < now`, with their files;
-2. delete `.bin` files in the cache directory that no row references;
+2. delete `.bin` files in the cache directory that no row references **and** whose
+   modified time is at least `orphanGrace` old. A body is written before its row, so the
+   grace stops a sweep that runs at the same moment from deleting a file that is about to
+   be referenced;
 3. delete rows whose `body_path` file is missing;
 4. if the referenced files still exceed `maxBytes`, evict the oldest rows by `fetched_at`
    (with their files) until the total is at or under the cap.
@@ -452,16 +470,21 @@ not suggestions; the tests under `test/data/repositories/` assert them.
    every double quote, wraps each token in double quotes, adds a `*` prefix to the last
    token only and joins with a single space (FTS5 implicit AND). No token left returns
    `null`, and `search` then returns an empty list without querying. Otherwise it runs
-   `SELECT manga_id FROM manga_fts WHERE manga_fts MATCH ? ORDER BY rank LIMIT ?` with
-   bound parameters and loads the library cards for those ids in rank order; titles
-   without a library entry are not returned.
+   `SELECT manga_fts.manga_id FROM manga_fts JOIN library_entries ON
+   library_entries.manga_id = manga_fts.manga_id WHERE manga_fts MATCH ? ORDER BY rank
+   LIMIT ?` with bound parameters. The library join is inside the FTS query on purpose:
+   limiting first and filtering afterwards would count hits that are not library cards,
+   so `limit` would return fewer cards than asked for. Titles without a library entry
+   are never returned.
 12. **Library sorts and manual order are repository concerns.** `watchLibrary` takes a
    `LibrarySort`: `title` orders by `normalizeTitle(title)` then id in Dart, `recentlyAdded`
    is `added_at DESC` then id, `recentlyRead` is `last_read_at DESC NULLS LAST` then
    `added_at DESC` then id, and `manual` is `sort_order ASC NULLS LAST` then
    `added_at DESC` then id. `reorder` rewrites `sort_order` to 0..n-1 in one transaction
    and throws `EntityNotFoundException`, writing nothing, when any id has no library
-   entry.
+   entry. Ids **not** in the list keep their previous `sort_order`: they are neither reset
+   to `NULL` nor renumbered, so the UI should pass the full visible order to keep the
+   positions dense.
 13. **Bookmarks are unique per `(chapter_id, page_index)` by repository rule.** The schema
     has no unique index, so `BookmarkRepository.add` looks the pair up inside its
     transaction: it updates the stored note/thumbnail only for supplied values and returns

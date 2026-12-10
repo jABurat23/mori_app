@@ -137,6 +137,31 @@ void main() {
     expect(await search('naruto', limit: 10), hasLength(3));
   });
 
+  test('the limit counts library cards, not raw FTS hits', () async {
+    // Three title hits that are not in the library outrank the two library
+    // cards below. Limiting the FTS query before joining would return none.
+    for (final key in <String>['nl-1', 'nl-2', 'nl-3']) {
+      await library.add(_addition(key: key, title: 'Naruto $key'));
+    }
+    // Keep the manga rows and their FTS entries, drop only the cards.
+    await db.delete(db.libraryEntries).go();
+
+    await library.add(
+      _addition(key: 'lib-1', title: 'Bleach', description: 'naruto'),
+    );
+    await library.add(
+      _addition(key: 'lib-2', title: 'One Piece', description: 'naruto'),
+    );
+
+    final results = await search('naruto', limit: 2);
+
+    expect(results, hasLength(2));
+    expect(results.map((item) => item.manga.title).toSet(), <String>{
+      'Bleach',
+      'One Piece',
+    });
+  });
+
   test('a title hit ranks before a description-only hit', () async {
     await library.add(
       _addition(

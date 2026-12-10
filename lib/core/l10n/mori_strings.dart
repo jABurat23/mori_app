@@ -54,4 +54,16 @@ abstract final class MoriStrings {
   static const String settingsPendingTitle = 'Settings are not built yet';
   static const String settingsPendingMessage =
       'Appearance, reading, and source settings arrive with the settings table.';
+
+  // ── Startup failure ──────────────────────────────────────────────────────
+  static const String startupFailureTitle = 'MORI could not start';
+  static const String startupDatabaseTooNewMessage =
+      'This library was created by a newer version of MORI. '
+      'Update MORI to open it. Your data has not been changed.';
+  static const String startupCannotOpenMessage =
+      'MORI could not open its library. Your data has not been changed. '
+      'Details were written to the log.';
+  static const String startupDatabasePathLabel = 'Database file';
+  static const String copyPath = 'Copy path';
+  static const String quit = 'Quit';
 }

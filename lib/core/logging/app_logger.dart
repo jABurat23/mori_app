@@ -1,15 +1,16 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 /// Local-only logging. See `AGENTS.md` §2 rule 6 — there is no remote reporting.
 ///
-/// Logs are written to `<appSupport>/logs/mori-YYYY-MM-DD.log` and pruned to seven
-/// days. Settings exposes "open log folder"; that is the entire diagnostics story, so
-/// warnings and errors must be worth reading.
+/// Logs are written to `<data root>/logs/mori-YYYY-MM-DD.log` and pruned to seven
+/// days. The app resolves the directory through `DataPaths.logs`; tests pass a
+/// temporary directory. Settings exposes "open log folder"; that is the entire
+/// diagnostics story, so warnings and errors must be worth reading.
 abstract final class AppLogger {
   static final Logger log = Logger('mori');
 
@@ -17,17 +18,30 @@ abstract final class AppLogger {
 
   static Directory? _directory;
 
+  static StreamSubscription<LogRecord>? _subscription;
+
   static Directory? get directory => _directory;
 
-  static Future<void> init() async {
-    final support = await getApplicationSupportDirectory();
-    final dir = Directory(p.join(support.path, 'logs'));
-    await dir.create(recursive: true);
-    _directory = dir;
+  /// Starts writing to [logDirectory], creating it when missing.
+  ///
+  /// Safe to call more than once: the previous record listener is cancelled so
+  /// repeated test setups cannot write through an old, deleted directory.
+  static Future<void> init({required Directory logDirectory}) async {
+    await logDirectory.create(recursive: true);
+    _directory = logDirectory;
 
     Logger.root.level = kDebugMode ? Level.ALL : Level.INFO;
-    Logger.root.onRecord.listen(_write);
-    _prune(dir);
+    await _subscription?.cancel();
+    _subscription = Logger.root.onRecord.listen(_write);
+    _prune(logDirectory);
+  }
+
+  /// Detaches the listener and clears the directory. Tests only.
+  @visibleForTesting
+  static Future<void> reset() async {
+    await _subscription?.cancel();
+    _subscription = null;
+    _directory = null;
   }
 
   static String get _today {

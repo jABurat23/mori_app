@@ -129,11 +129,14 @@ final class DriftFetchCacheRepository implements FetchCacheRepository {
   }
 
   @override
-  Future<SweepResult> sweep({int maxBytes = 256 * 1024 * 1024}) async {
+  Future<SweepResult> sweep({
+    int maxBytes = 256 * 1024 * 1024,
+    Duration orphanGrace = const Duration(minutes: 10),
+  }) async {
     var result = const SweepResult();
 
     result = await _removeExpired(result);
-    result = await _removeOrphanFiles(result);
+    result = await _removeOrphanFiles(result, orphanGrace);
     result = await _removeDanglingRows(result);
     result = await _evictToCap(result, maxBytes);
     return result;
@@ -172,13 +175,18 @@ final class DriftFetchCacheRepository implements FetchCacheRepository {
     );
   }
 
-  /// Pass 2: `.bin` files no row references. Non-`.bin` files are untouched.
-  Future<SweepResult> _removeOrphanFiles(SweepResult result) async {
+  /// Pass 2: `.bin` files no row references, except files written within
+  /// [orphanGrace]. Non-`.bin` files are untouched.
+  Future<SweepResult> _removeOrphanFiles(
+    SweepResult result,
+    Duration orphanGrace,
+  ) async {
     final directory = _directory();
     if (!await directory.exists()) {
       return result;
     }
 
+    final cutoff = clock.now().subtract(orphanGrace);
     final rows = await _db.select(_db.sourceFetchCache).get();
     final referenced = <String>{
       for (final row in rows)
@@ -200,6 +208,10 @@ final class DriftFetchCacheRepository implements FetchCacheRepository {
       if (referenced.contains(name)) {
         continue;
       }
+      if (await _isTooYoungToDelete(entity, cutoff)) {
+        // A body is written before its row; give the row write time to land.
+        continue;
+      }
       final length = await _fileLength(name);
       if (await _deleteFile(entity)) {
         removed += 1;
@@ -211,6 +223,16 @@ final class DriftFetchCacheRepository implements FetchCacheRepository {
       orphanFiles: removed,
       bytesFreed: result.bytesFreed + bytes,
     );
+  }
+
+  /// A file whose modified time cannot be read is treated as young: do not delete.
+  static Future<bool> _isTooYoungToDelete(File file, DateTime cutoff) async {
+    try {
+      final modified = (await file.stat()).modified;
+      return modified.isAfter(cutoff);
+    } on FileSystemException {
+      return true;
+    }
   }
 
   /// Pass 3: rows whose `body_path` is missing or not a plain file name.

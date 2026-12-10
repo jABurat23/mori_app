@@ -65,10 +65,15 @@ final class DriftLibraryRepository implements LibraryRepository {
 
     final ranked = await _db
         .customSelect(
-          'SELECT manga_id FROM manga_fts '
+          // The library join belongs inside the FTS query: limiting first and
+          // filtering afterwards would count hits that are not library cards,
+          // returning fewer than `limit` results.
+          'SELECT manga_fts.manga_id FROM manga_fts '
+          'JOIN library_entries '
+          'ON library_entries.manga_id = manga_fts.manga_id '
           'WHERE manga_fts MATCH ? ORDER BY rank LIMIT ?',
           variables: [Variable<String>(match), Variable<int>(limit)],
-          readsFrom: {_db.mangaFts},
+          readsFrom: {_db.mangaFts, _db.libraryEntries},
         )
         .get();
     final ids = <String>[

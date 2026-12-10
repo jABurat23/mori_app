@@ -2,7 +2,7 @@
 
 **Purpose:** Handoff context for a reviewer agent auditing the MORI codebase and database schema.
 **Project:** MORI — standalone Windows desktop manga/manhwa reader (Flutter + Dart)
-**Version:** `0.5.1+1` (`pubspec.yaml`)
+**Version:** `0.5.5+1` (`pubspec.yaml`)
 **Git state:** Working tree clean. Run `git log -1` for the latest commit hash.
 **Date generated:** Tue Dec 08 2026
 
@@ -109,7 +109,13 @@ MORI is a standalone Windows desktop manga/manhwa reader. Local-first, no accoun
 lib/
 ├── main.dart                          // entry: bootstrap() → runApp
 ├── app/
-│   ├── bootstrap.dart                 // logging, single-instance lock, window config
+│   ├── bootstrap.dart                 // logging, single-instance lock, window config,
+│   │                                  //   prepareStartup → ready | failure screen
+│   ├── startup_result.dart            // StartupResult + StartupFailure (Freezed)
+│   ├── startup_failure_app.dart       // database failure screen (no router, no DB)
+│   ├── providers/
+│   │   └── data_providers.dart        // hand-written providers: database, paths, clock,
+│   │                                  //   ids and one per repository
 │   ├── mori_app.dart                  // MaterialApp.router + theme + router
 │   ├── router/
 │   │   └── app_router.dart            // GoRouter with StatefulShellRoute.indexedStack
@@ -482,7 +488,7 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
 
 ## 6. What's Done vs Pending
 
-### Done (versions `0.1.0` → `0.5.4`)
+### Done (versions `0.1.0` → `0.5.5`)
 
 - Docs: `docs/DESIGN.md`, `docs/DATABASE.md`, `docs/SOURCES.md`, `AGENTS.md`, `CHANGELOG.md`
 - Flutter Windows project scaffolded, 21 pinned deps
@@ -588,12 +594,35 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
     bodies under `cache/http`, and an ordered sweep (expired rows, orphan `.bin` files,
     dangling rows, oldest-first eviction under a 256 MiB cap) that never follows a
     `body_path` outside the cache directory.
-- Tests: 295 total - includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
+- **Wiring and startup (0.5.5)**:
+  - `lib/app/providers/data_providers.dart` holds hand-written Riverpod providers (no code
+    generation): `appDatabaseProvider` and `dataPathsProvider` throw a `StateError` unless
+    overridden at startup, `clockProvider` and `idGeneratorProvider` have production
+    defaults, and one provider wraps each repository (library, chapter, source, merge,
+    bookmark, history, fetch cache).
+  - `prepareStartup({required DataPaths paths, Clock? clock})` opens the database, runs
+    `ensureBuiltinSources`, and sweeps the fetch cache best-effort (a failure is logged and
+    never blocks). It returns `StartupResult.ready(database)` or
+    `StartupResult.failed(StartupFailure)`: `databaseTooNew` for a file written by a newer
+    build, `cannotOpen` for anything else. Both are logged.
+  - `bootstrap()` starts logging first, then takes the single-instance lock, configures the
+    window, and calls `prepareStartup`. Success runs `MoriApp` with database and path
+    overrides; failure runs `StartupFailureApp`, which needs no database and no router.
+  - `DataPaths` is the single source for `<root>/mori.sqlite`, `backups/`, `cache/http/` and
+    `logs/`. `AppLogger.init` takes the log directory, so logs live under `<root>/logs`
+    (rotated daily, seven days retained). Old Roaming logs are left untouched.
+  - `MoriButton` (`lib/shared/widgets/mori_button.dart`) is the first shared button: all
+    eight `DESIGN.md` §8 states, tokens only, keyboard activation and a focus ring.
+  - The failure screen shows the reason, the database path in selectable text, and Copy path
+    and Quit buttons. Widget tests render both failure kinds and check keyboard focus and no
+    overflow at 1100 px width / 150% text scale.
+- Tests: 312 total - includes 9 `manga_fts`, 7 backup, 1 connection, 11 `open()`, 1 schema
   lock, 120+ repository (including rollback/atomicity), 100,000-id UUIDv7 uniqueness,
-  19 domain equality cases, 7 domain purity cases, 19 `buildFtsMatchQuery` cases, 10
+  19 domain equality cases, 7 domain purity cases, 19 `buildFtsMatchQuery` cases, 11
   library-search cases, 10 library sort/unlink/reorder cases, 13 bookmark cases, 11
   history/continue cases, 7 page-cache freshness cases, 11 pure page-cache cases, 5 page
-  TTL cases, and 18 fetch-cache cases
+  TTL cases, 19 fetch-cache cases, 2 logger cases, 3 provider cases, 5 startup cases and
+  5 failure-screen widget cases
 
 ### Pending
 
@@ -623,7 +652,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (295 passing)
+# Run tests (312 passing)
 flutter test
 
 # Build Windows debug
@@ -700,7 +729,10 @@ Never edit or delete a released entry. Bump `version:` in `pubspec.yaml` to matc
 | `lib/core/database/tables/*.dart` | 11 individual table definitions |
 | `lib/core/database/views/reading_history.dart` | reading_history view definition |
 | `lib/app/router/app_router.dart` | GoRouter + StatefulShellRoute.indexedStack |
-| `lib/app/bootstrap.dart` | Logging, single-instance lock, window config |
+| `lib/app/bootstrap.dart` | Logging, single-instance lock, window config, `prepareStartup` |
+| `lib/app/startup_result.dart` | `StartupResult` + `StartupFailure` (Freezed) |
+| `lib/app/startup_failure_app.dart` | Failure screen shown instead of the app |
+| `lib/app/providers/data_providers.dart` | Hand-written providers for DB, paths and repositories |
 | `lib/app/theme/*.dart` | Design tokens (palette, colours, type, spacing, radii, motion) |
 | `lib/shared/widgets/mori_button.dart` | MoriButton component |
 | `lib/shared/widgets/mori_focus_ring.dart` | MoriFocusRing component |

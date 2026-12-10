@@ -62,16 +62,45 @@ Future<Directory> resolveDataDirectory({
   return fallback;
 }
 
+/// The single source of every path under MORI's data root.
+///
+/// The layout is documented in `docs/DATABASE.md` §2. Nothing else may hardcode
+/// a directory name under the root: if a new file is needed, it gets a getter
+/// here so tests and docs have one thing to follow.
+final class DataPaths {
+  const DataPaths(this.root);
+
+  /// The data root itself (`%LOCALAPPDATA%\MORI` on Windows).
+  final Directory root;
+
+  /// `<root>/mori.sqlite`.
+  File get databaseFile => File(p.join(root.path, 'mori.sqlite'));
+
+  /// `<root>/backups` — pre-migration copies.
+  Directory get backups => Directory(p.join(root.path, 'backups'));
+
+  /// `<root>/cache/http` — disk-backed source responses.
+  Directory get httpCache => Directory(p.join(root.path, 'cache', 'http'));
+
+  /// `<root>/logs` — the rotating local log files.
+  Directory get logs => Directory(p.join(root.path, 'logs'));
+
+  /// Resolves the root from the environment (see [resolveDataDirectory]).
+  static Future<DataPaths> resolve({Map<String, String>? environment}) async {
+    return DataPaths(await resolveDataDirectory(environment: environment));
+  }
+}
+
 /// `<data root>/mori.sqlite`.
 ///
 /// Resolved explicitly and passed to drift, instead of relying on drift_flutter's
 /// default documents directory.
 Future<File> resolveDatabaseFile({Directory? dataDirectory}) async {
   final directory = dataDirectory ?? await resolveDataDirectory();
-  return File(p.join(directory.path, 'mori.sqlite'));
+  return DataPaths(directory).databaseFile;
 }
 
 /// `<data root>/backups`, next to the database file.
 Directory resolveBackupDirectory(File databaseFile) {
-  return Directory(p.join(databaseFile.parent.path, 'backups'));
+  return DataPaths(databaseFile.parent).backups;
 }

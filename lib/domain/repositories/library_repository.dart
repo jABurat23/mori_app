@@ -32,6 +32,10 @@ abstract interface class LibraryRepository {
   ///
   /// All changes happen in one transaction. Throws `EntityNotFoundException`
   /// and writes nothing when any id has no library entry.
+  ///
+  /// Ids not in the list keep their previous `sort_order`; they are neither
+  /// reset nor renumbered. The UI should pass the full visible order so the
+  /// positions stay dense.
   Future<void> reorder(List<String> mangaIdsInOrder);
 
   /// One card, or `null` when the title is not in the library.

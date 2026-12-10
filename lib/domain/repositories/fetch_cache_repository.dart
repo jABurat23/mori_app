@@ -23,5 +23,12 @@ abstract interface class FetchCacheRepository {
   /// Runs the ordered cleanup passes: expired rows, orphan `.bin` files,
   /// dangling rows, then oldest-first eviction until the referenced files fit
   /// in [maxBytes].
-  Future<SweepResult> sweep({int maxBytes = 256 * 1024 * 1024});
+  ///
+  /// An unreferenced file modified within [orphanGrace] is left alone: a body is
+  /// written before its row, so a sweep running at the same moment must not
+  /// delete a file that is about to be referenced.
+  Future<SweepResult> sweep({
+    int maxBytes = 256 * 1024 * 1024,
+    Duration orphanGrace = const Duration(minutes: 10),
+  });
 }

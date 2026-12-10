@@ -173,10 +173,13 @@ void main() {
   });
 
   test(
-    'sweep deletes orphan .bin files and leaves other files alone',
+    'sweep deletes an aged orphan .bin file and leaves other files alone',
     () async {
       await cache.put(cached(key: 'keep', body: <int>[0xff]));
       cacheFile('orphan.bin').writeAsBytesSync(<int>[1, 2, 3]);
+      cacheFile(
+        'orphan.bin',
+      ).setLastModifiedSync(clock.now().subtract(const Duration(minutes: 11)));
       cacheFile('notes.txt').writeAsStringSync('do not delete');
 
       final result = await cache.sweep();
@@ -188,6 +191,23 @@ void main() {
       expect(cacheFile('notes.txt').existsSync(), isTrue);
     },
   );
+
+  test('sweep keeps a young orphan and deletes an old one', () async {
+    cacheDirectory.createSync(recursive: true);
+    cacheFile('young.bin').writeAsBytesSync(<int>[1, 2, 3]);
+    cacheFile('young.bin')
+        .setLastModifiedSync(clock.now().subtract(const Duration(minutes: 5)));
+    cacheFile('old.bin').writeAsBytesSync(<int>[4, 5, 6]);
+    cacheFile('old.bin')
+        .setLastModifiedSync(clock.now().subtract(const Duration(minutes: 11)));
+
+    final result = await cache.sweep();
+
+    expect(result.orphanFiles, 1);
+    expect(result.bytesFreed, 3);
+    expect(cacheFile('young.bin').existsSync(), isTrue);
+    expect(cacheFile('old.bin').existsSync(), isFalse);
+  });
 
   test('sweep deletes rows whose file is missing', () async {
     await cache.put(cached(key: 'dangling', body: <int>[0xff]));
