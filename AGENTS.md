@@ -233,6 +233,12 @@ docs(design): lock quiet-premium direction
 chore(deps): pin riverpod 3.4.3
 ```
 
+### Git workflow
+
+After the first push to the public repository, `main` changes only through pull requests
+with green CI. Work on a branch, open a pull request, and merge only after
+`.github/workflows/ci.yml` passes.
+
 ---
 
 ## 7. Definition of done

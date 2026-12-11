@@ -1,12 +1,18 @@
 # Normalise line endings so Windows and cross-platform contributors produce clean diffs.
-* text=auto eol=lf
+* text=auto
 
-# Windows scripts must keep CRLF.
-*.bat  text eol=crlf
-*.cmd  text eol=crlf
-*.ps1  text eol=crlf
+# Source and documents are checked out with LF on every platform.
+*.dart  text eol=lf
+*.md    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.json  text eol=lf
 
-# Generated Dart sources are not reviewed line-by-line.
+# Windows batch scripts must keep CRLF.
+*.bat text eol=crlf
+
+# Generated Dart sources are not reviewed line-by-line. None are tracked
+# (`.gitignore` keeps them out), but the markers help if one is ever added.
 *.g.dart       linguist-generated=true
 *.freezed.dart linguist-generated=true
 

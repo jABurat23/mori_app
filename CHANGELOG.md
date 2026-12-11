@@ -1,5 +1,22 @@
 ---
 
+## [0.6.4] - 2026-12-11
+
+### Added
+
+- A Windows CI workflow (`.github/workflows/ci.yml`) pinned to Flutter 3.50.1: it caches
+  the SDK and pub cache, then runs code generation, format, analyze, tests and a debug
+  Windows build on every push to `main` and every pull request.
+- Pull request and issue templates, `CONTRIBUTING.md`, `SECURITY.md` and a public-ready
+  `README.md`.
+- A Git workflow rule: after the first push, `main` changes only through pull requests
+  with green CI.
+
+### Changed
+
+- `.gitattributes` pins line endings explicitly for Dart, Markdown, YAML, JSON and batch
+  files, and the working tree was renormalised.
+
 ## [0.6.3] - 2026-12-11
 
 ### Added

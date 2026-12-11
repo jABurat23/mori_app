@@ -2,58 +2,102 @@
 
 **Your library. Your pace.**
 
-A standalone manga and manhwa reader for Windows. Local-first, no accounts, no backend.
+MORI is a local-first desktop manga and manhwa reader, built for Windows first. The
+library lives in a local SQLite database; there are no accounts, no backend and no
+telemetry.
 
-> **Status:** scaffolded. The app builds and runs on Windows; the shell, database, and
-> reader are not implemented yet (see `CHANGELOG.md`).
+> **Status: pre-alpha.** The app builds and runs on Windows, and the Library screen and
+> data layer are usable. The reader itself is not implemented yet — opening a chapter
+> shows "The reader is not available yet."
 
----
+<!-- Screenshots placeholder: add captures of the Library screen and the demo library
+     once the UI is frozen. No screenshots are committed yet. -->
 
-## Documents
+## Features
 
-| File | What it is |
-|---|---|
-| [`AGENTS.md`](AGENTS.md) | Non-negotiables, conventions, changelog workflow. **Read first.** |
-| [`docs/DESIGN.md`](docs/DESIGN.md) | Colour, type, geometry, motion, component states, reader UX |
-| [`docs/DATABASE.md`](docs/DATABASE.md) | SQLite/Drift schema, indexes, migrations, backup format |
-| [`docs/SOURCES.md`](docs/SOURCES.md) | Source adapter contract, politeness policy, built-in sources |
-| [`CHANGELOG.md`](CHANGELOG.md) | Version history — one entry per commit |
+What works today:
 
----
+- **Windows desktop shell** with a custom title bar, sidebar destinations and keyboard
+  shortcuts (`Ctrl+1`…`Ctrl+5`, `Ctrl+,`), a single-instance lock, and a startup-failure
+  screen instead of a blank window.
+- **Local library** in SQLite via Drift: migrations, a pre-migration backup, FTS5 search
+  and snapshot tests for the schema.
+- **Library screen**: Reading / Plan to read / Completed / On hold / Dropped / Favourites
+  shelves with counts, debounced search (250 ms) ranked across the whole library, sort by
+  title / recently added / recently read / manual, a Continue Reading rail, and a
+  virtualised card grid with unread and favourite badges, progress bars and cover
+  fallbacks.
+- **Card actions**: move to shelf, favourite toggle, Sources dialog with unlink, and
+  remove-from-library behind a Cancel-focused confirmation. Failures surface in a
+  SnackBar and are logged locally.
+- **Keyboard and accessibility**: focus rings, Enter/Space activation, right-click and
+  Menu/Shift+F10 context menus, and Esc to dismiss.
+- **Data layer** for chapters, reading progress, bookmarks, history, page cache, fetch
+  cache, duplicate merge and source links, exercised against real in-memory SQLite in
+  tests.
+- **Demo library**: a debug-only ten-title library so the UI can be explored without real
+  data (see below).
 
-## Direction
+Not built yet: the reader UI, source browsing/adapters, updates and settings screens.
 
-- **Platform:** Windows 10/11 first, Android later.
-- **Stack:** Flutter · Dart · Riverpod 3 · GoRouter · Drift/SQLite · Dio · Freezed 3.
-- **UI:** fully custom. No Material defaults. Warm palette, continuous corners, spring
-  motion, Mica chrome.
-- **Sources:** built-in adapters only. **Local Files** and **MangaDex** for MVP.
-  Third-party extensions are a later phase with a JavaScript runtime.
-- **Data:** owned by the user. Removing a source never deletes a library.
+## Build and run
 
----
+Requires **Flutter 3.50.1** (Dart 3.14) and Visual Studio Build Tools with the **Desktop
+development with C++** workload, including the CMake component. Flutter resolves
+`cmake.exe` from the Visual Studio installation, so a standalone CMake on `PATH` is not
+enough.
 
-## Getting started
-
-Requires Flutter 3.50+ (Dart 3.14+) and Visual Studio Build Tools with the C++ desktop
-toolchain — at minimum `Microsoft.VisualStudio.Component.VC.CMake.Project`. Flutter
-resolves `cmake.exe` from inside the Visual Studio installation, so a standalone CMake
-on `PATH` will not satisfy it.
-
-```bash
+```powershell
 flutter pub get
+dart run build_runner build --delete-conflicting-outputs
 flutter run -d windows
-
-flutter analyze
-flutter test
 ```
 
-See `AGENTS.md` §4 before creating directories, and §6 before your first commit.
+Generated `*.g.dart`/`*.freezed.dart` files are not committed; regenerate them after a
+Drift table or Freezed model change.
 
----
+### Demo mode
 
-## Licence
+Seeds a fictional ten-title library in `%LOCALAPPDATA%\MORI-demo` (never the real data
+root). It is debug-only and compiled out of release builds:
 
-Not yet chosen. All upstream references (Mihon, Tachiyomi, Keiyoushi, Mangayomi,
-Suwayomi) are acknowledged in `docs/DESIGN.md` §11; `THIRD_PARTY_NOTICES.md` will be
-added when the first dependency lands.
+```powershell
+flutter run -d windows --dart-define=MORI_DEMO=true
+```
+
+## Quality gates
+
+```powershell
+dart format --set-exit-if-changed .
+flutter analyze
+flutter test
+flutter build windows --debug
+```
+
+CI runs the same steps on `windows-latest`; see
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+## Project layout
+
+```text
+lib/app/       bootstrap, router, shell, theme
+lib/core/      database connection and tables, logging, platform utilities
+lib/data/      Drift repositories, mappers, chapter writer
+lib/domain/    entities, read models, repository contracts
+lib/features/  feature-first screens and providers (home, library)
+```
+
+## Documentation
+
+- [`AGENTS.md`](AGENTS.md) — non-negotiables, conventions and changelog workflow (read
+  first)
+- [`docs/DESIGN.md`](docs/DESIGN.md) — visual contract, tokens, motion, component states
+- [`docs/DATABASE.md`](docs/DATABASE.md) — schema, indexes, migrations, backup format
+- [`docs/SOURCES.md`](docs/SOURCES.md) — source adapter contract and politeness policy
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — build, quality gates and pull request flow
+- [`SECURITY.md`](SECURITY.md) — private vulnerability reporting
+- [`CHANGELOG.md`](CHANGELOG.md) — version history
+
+## License
+
+License: to be decided.

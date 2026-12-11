@@ -1,0 +1,76 @@
+name: Bug report
+description: Report something that does not work as expected.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. MORI is pre-alpha, so please check
+        that you are on the latest release first.
+
+  - type: input
+    id: mori-version
+    attributes:
+      label: MORI version
+      description: The version shown in the app or the release tag you installed.
+      placeholder: "0.6.4"
+    validations:
+      required: true
+
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version
+      description: Include the edition and build number.
+      placeholder: "Windows 11 Pro 24H2, build 26100"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence that shows the problem.
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        MORI logs locally to `%LOCALAPPDATA%\MORI\logs`. Paste the relevant lines, or say
+        that there are none. Remove anything you do not want to share publicly.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Before submitting
+      options:
+        - label: I am on the latest release.
+          required: true
+        - label: I searched the existing issues for the same problem.
+          required: true
+        - label: I removed personal information and secrets from logs and screenshots.
+          required: true

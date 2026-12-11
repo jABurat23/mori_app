@@ -1,0 +1,70 @@
+name: Feature request
+description: Suggest a change or a new capability for MORI.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        MORI is a local-first desktop reader. Features that need a backend, an account or
+        a third-party scraper are outside the project's scope; see `CONTRIBUTING.md`.
+
+  - type: input
+    id: mori-version
+    attributes:
+      label: MORI version
+      description: The version you are running today.
+      placeholder: "0.6.4"
+    validations:
+      required: true
+
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 Pro 24H2, build 26100"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If the request comes from a workflow problem, show how you reach it.
+      placeholder: |
+        1. Open ...
+        2. Click ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and discussions.
+          required: true
+        - label: This does not require scraping a third-party manga site.
+          required: true
