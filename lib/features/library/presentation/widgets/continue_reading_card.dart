@@ -129,7 +129,12 @@ class _ContinueReadingCardState extends State<ContinueReadingCard> {
                           ClipRRect(
                             borderRadius: BorderRadius.circular(2),
                             child: LinearProgressIndicator(
-                              value: entry.progressFraction,
+                              // A null value is *indeterminate* to Material and
+                              // animates forever — which both lies about a
+                              // chapter that was opened but never scrolled
+                              // (ReadingProgress.none) and keeps the frame
+                              // pump alive. No saved fraction means zero.
+                              value: entry.progressFraction ?? 0,
                               minHeight: 4,
                               color: colors.accent,
                               backgroundColor: colors.surfaceSunken,

@@ -1,5 +1,27 @@
 ---
 
+## [0.6.3] - 2026-12-11
+
+### Added
+
+- A Library widget-test harness with fixed card/stat/continue data, repository fakes that
+  record every write and can be told to fail, and a recording reader navigator; no Drift
+  database is opened.
+- Screen-level tests for the Continue Reading rail (saved page, next chapter with unread
+  count, hidden when empty, activation ids/page), the Sources dialog and Unlink flow
+  (link rows, Cancel-focused confirmation, Esc, exact link id, result SnackBar), action
+  failures (remove and unlink) and keyboard use (Tab, Enter, arrows, Shift+F10, Esc
+  restoring focus).
+- Settle regression tests covering the diagnosis: fixed provider data, a focused search
+  field, a real Drift database pumped inside `runAsync`, and a resume card with no saved
+  fraction.
+
+### Fixed
+
+- A Continue Reading card for a chapter that was opened but never scrolled (no saved
+  fraction) showed an indeterminate progress bar that animated forever and stopped the
+  screen from ever settling; it now shows zero progress.
+
 ## [0.6.2] - 2026-12-11
 
 ### Added
