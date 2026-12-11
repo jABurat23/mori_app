@@ -506,7 +506,7 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
 - Custom title bar + collapsible sidebar (240px ↔ 68px) + `StatefulShellRoute.indexedStack`
 - Keyboard shortcuts: `Ctrl+1..5`, `Ctrl+B`, `Ctrl+,`
 - Mica / solid fallback via `WindowsCapabilities`
-- MoriButton, MoriFocusRing, MoriPage, MoriEmptyState
+- MoriButton, MoriFocusRing, MoriPage, MoriEmptyState (introduced in 1b43671 `feat(app): 0.3.0 shell` for MoriFocusRing/MoriPage and 4da63d9 for MoriButton — not 0.1–0.4)
 - HomeScreen and LibraryScreen (empty states only)
 - **Drift database schema (11 tables + reading_history view + manga_fts FTS5 index)**
   - `manga_fts` is an ordinary FTS5 table (not external-content) kept in sync by three

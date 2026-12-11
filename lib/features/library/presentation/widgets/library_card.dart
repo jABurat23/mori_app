@@ -53,7 +53,7 @@ class LibraryCard extends StatefulWidget {
 class _LibraryCardState extends State<LibraryCard> {
   bool _hovered = false;
   bool _pressed = false;
-  final bool _focusVisible = false;
+  bool _focusVisible = false;
   final FocusNode _focusNode = FocusNode();
   final MenuController _menuController = MenuController();
 
@@ -163,13 +163,18 @@ class _LibraryCardState extends State<LibraryCard> {
           ),
           Focus(
             focusNode: _focusNode,
+            onFocusChange: (hasFocus) =>
+                setState(() => _focusVisible = hasFocus),
             onKeyEvent: _onKeyEvent,
             child: MouseRegion(
               onEnter: (_) => setState(() => _hovered = true),
               onExit: (_) => setState(() => _hovered = false),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: widget.onOpen,
+                onTap: () {
+                  _focusNode.requestFocus();
+                  widget.onOpen();
+                },
                 onTapDown: (_) => setState(() => _pressed = true),
                 onTapUp: (_) => setState(() => _pressed = false),
                 onTapCancel: () => setState(() => _pressed = false),
@@ -239,8 +244,14 @@ class _LibraryCardState extends State<LibraryCard> {
       widget.onOpen();
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.f10 &&
-        HardwareKeyboard.instance.isShiftPressed) {
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        _menuController.isOpen) {
+      _menuController.close();
+      return KeyEventResult.handled;
+    }
+    if ((event.logicalKey == LogicalKeyboardKey.f10 &&
+            HardwareKeyboard.instance.isShiftPressed) ||
+        event.logicalKey == LogicalKeyboardKey.contextMenu) {
       _menuController.open();
       return KeyEventResult.handled;
     }

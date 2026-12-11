@@ -173,11 +173,7 @@ void main() {
         ),
       );
 
-      final stats = await _statsWhen(
-        library,
-        title.manga.id,
-        total: 12,
-      ).timeout(const Duration(seconds: 5));
+      final stats = await library.watchCardStats().first;
 
       final card = stats[title.manga.id]!;
       expect(card.totalChapters, 12, reason: '10 + 12 must not be 22');

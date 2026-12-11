@@ -1,5 +1,27 @@
 ---
 
+## [0.6.1] - 2026-12-11
+
+### Added
+
+- Library-screen test coverage for sorting, debounced search (not before 250 ms, results
+  after), the no-results text, Esc/Ctrl+F/clear, search ignoring the selected shelf, empty
+  states, badge zero/99+, hidden progress bars, cover fallbacks, the context menu (right
+  click, Menu/Shift+F10, Esc, arrows+Enter), Move to shelf, the disabled Continue item and
+  the continue-row activation. 18 library-screen widget tests; 6 card-statistics tests with
+  a clean M1 that reads the first emission (a wrong primary link is a matcher failure, not
+  a timeout).
+
+### Fixed
+
+- The context menu now closes on Escape while it is open and returns focus to the card
+  (`LibraryCard._onKeyEvent`), which the keyboard test covers.
+
+### Fixed documentation
+
+- The released 0.6.0 entry says "7 card-statistics" tests; the suite has 6 (the clean M1
+  changed an existing test rather than adding one).
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
