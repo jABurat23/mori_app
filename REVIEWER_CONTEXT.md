@@ -2,7 +2,7 @@
 
 **Purpose:** Handoff context for a reviewer agent auditing the MORI codebase and database schema.
 **Project:** MORI — standalone Windows desktop manga/manhwa reader (Flutter + Dart)
-**Version:** `0.6.0+1` (`pubspec.yaml`)
+**Version:** `0.6.6+1` (`pubspec.yaml`)
 **Git state:** Not recorded in this package; use `git status`.
 **Date generated:** Fri Dec 11 2026
 
@@ -497,7 +497,7 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
 
 ## 6. What's Done vs Pending
 
-### Done (versions `0.1.0` → `0.5.5`)
+### Done (versions `0.1.0` → `0.6.6`)
 
 - Docs: `docs/DESIGN.md`, `docs/DATABASE.md`, `docs/SOURCES.md`, `AGENTS.md`, `CHANGELOG.md`
 - Flutter Windows project scaffolded, 21 pinned deps
@@ -675,17 +675,35 @@ found), non-searchable updates leave results unchanged, delete, and `VACUUM` sta
   confirmation + Cancel no-op + Confirm removal, unread-vs-total pill, 1100px/150%
   no-overflow).
 
+### 0.6.1 – 0.6.6
+
+- **Library tests:** 18 screen-level tests (sorts, debounced search, empty states,
+  context menu, Move to shelf, continue activation), a fixed-data harness with recording
+  repository fakes and 20 more tests (continue row, Sources/Unlink, failure SnackBars,
+  keyboard, settle regressions), and a real-repository debounce test. 363 tests in total.
+- **Library fix:** a Continue Reading card for a chapter opened but never scrolled has no
+  saved progress fraction; it rendered an indeterminate bar that animated forever and
+  hung `pumpAndSettle`. It now shows zero progress.
+- **Repository:** CI on `windows-latest` with a pinned Flutter SDK and pinned action
+  SHAs, a pull request template, issue forms, `CONTRIBUTING.md`, `SECURITY.md`, a
+  public-ready `README.md`, and a `.gitattributes` line-ending policy.
+- **Licence:** Apache License 2.0 with a `NOTICE` file. The git history was rewritten so
+  every commit uses the maintainer's GitHub noreply identity.
+
 ### Pending
 
-- Browse wiring for the repository search
-- Manual drag reordering (`manual` sort is repository-only; the UI does not offer it)
-- Cross-source card aggregation (design note only; primary link is the 0.6.0 rule)
+- Browse, Updates, History and Settings are `PendingSection` placeholders; only Home and
+  Library have real feature code
+- Reader screen (vertical + paged, no sidebar/chrome); activation currently shows
+  "The reader is not available yet."
 - Source adapters: Local Files CBZ/ZIP + MangaDex
-- Reader (vertical + paged, no sidebar/chrome)
 - Bookmark, history and continue-reading screens (data layer exists)
 - Backup/restore (`.moribackup` zip format)
+- Manual drag reordering (`manual` sort is repository-only; the UI does not offer it)
+- Cross-source card aggregation (design note only; primary link is the 0.6.0 rule)
 - Geist/Geist Mono font bundling
 - `MoriShape` continuous corners (currently `BorderRadius` stopgap)
+- `THIRD_PARTY_NOTICES.md` with dependency licence texts (`docs/DESIGN.md` §11)
 
 ---
 
@@ -704,7 +722,7 @@ dart run build_runner build
 # Analyze (must be clean before commit)
 flutter analyze
 
-# Run tests (312 passing)
+# Run tests (363 passing)
 flutter test
 
 # Build Windows debug

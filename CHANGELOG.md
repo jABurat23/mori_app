@@ -1,5 +1,20 @@
 ---
 
+## [0.6.6] - 2026-12-11
+
+### Fixed
+
+- The CI action pins were re-verified as real commits, not annotated-tag objects, and
+  their comments now name the exact releases they belong to: `actions/checkout` v5.1.0
+  and `actions/cache` v4.3.0. The Flutter tag 3.50.1 was checked the same way.
+
+### Changed
+
+- Documentation tidy-up: the reviewer context package states the current version and
+  test count, summarises 0.6.1–0.6.6, and lists the work that is actually still pending.
+- `.gitattributes` pins `pubspec.lock` to LF too, so the committed lockfile checks out
+  byte-identically on every platform.
+
 ## [0.6.5] - 2026-12-11
 
 ### Added

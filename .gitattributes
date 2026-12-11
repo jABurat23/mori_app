@@ -8,6 +8,10 @@
 *.yaml  text eol=lf
 *.json  text eol=lf
 
+# `pubspec.lock` is generated but committed; keep the checkout byte-stable so CI and
+# every contributor hash it identically.
+pubspec.lock text eol=lf
+
 # Windows batch scripts must keep CRLF.
 *.bat text eol=crlf
 
