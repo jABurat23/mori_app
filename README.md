@@ -100,4 +100,4 @@ lib/features/  feature-first screens and providers (home, library)
 
 ## License
 
-License: to be decided.
+Licensed under the Apache License 2.0 (see LICENSE)

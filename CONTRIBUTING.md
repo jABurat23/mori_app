@@ -90,5 +90,5 @@ telemetry; do not add one.
 
 ## License
 
-The project license is **to be decided**. Do not add a `LICENSE` file, and do not assume a
-license for contributions, until the maintainer chooses one.
+MORI is licensed under the Apache License 2.0; see [`LICENSE`](LICENSE) and
+[`NOTICE`](NOTICE). Contributions are accepted under the Apache License 2.0.

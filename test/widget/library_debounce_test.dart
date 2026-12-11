@@ -132,21 +132,26 @@ void main() {
         expect(counting.searchCalls, 0);
 
         await tester.enterText(find.byType(TextField), 'Qui');
-        await Future<void>.delayed(const Duration(milliseconds: 249));
+        // Bracket the 250 ms window instead of hitting it exactly. Windows timer
+        // granularity is ~15.6 ms, so waiting 249 ms + 1 ms raced the scheduler:
+        // the "after" delay could finish before the debounce callback ran (and the
+        // 249 ms delay could overshoot 250 ms). 200 ms and 300 ms pin the window
+        // without a knife edge.
+        await Future<void>.delayed(const Duration(milliseconds: 200));
         expect(
           counting.searchCalls,
           0,
-          reason: 'must not search before 250 ms',
+          reason: 'must not search before the window elapses',
         );
-        await Future<void>.delayed(const Duration(milliseconds: 1));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
         expect(counting.searchCalls, 1, reason: 'one search after the window');
 
         // Typing again starts a new window: no second search until a full
         // debounce after the new query.
         await tester.enterText(find.byType(TextField), 'Quiet');
-        await Future<void>.delayed(const Duration(milliseconds: 249));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
         expect(counting.searchCalls, 1, reason: 'retype resets the timer');
-        await Future<void>.delayed(const Duration(milliseconds: 1));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
         expect(counting.searchCalls, 2, reason: 'one search after the reset');
 
         await tester.pumpWidget(const SizedBox.shrink());

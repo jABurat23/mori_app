@@ -1,5 +1,26 @@
 ---
 
+## [0.6.5] - 2026-12-11
+
+### Added
+
+- `LICENSE` with the official Apache License 2.0 text and a `NOTICE` file naming the
+  project and its copyright; the README and CONTRIBUTING.md now state the license instead
+  of leaving it undecided.
+
+### Changed
+
+- The git history was rewritten so that every commit is authored and committed as the
+  maintainer's GitHub noreply identity. Every commit hash changed; the review notes that
+  cite commits were updated to the new hashes. File contents, trees and dates are
+  unchanged.
+
+### Fixed
+
+- The Library search-debounce test waited exactly 250 ms for a 250 ms window, which
+  raced Windows' timer granularity and failed intermittently; it now brackets the window
+  and is stable.
+
 ## [0.6.4] - 2026-12-11
 
 ### Added
