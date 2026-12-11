@@ -1,5 +1,21 @@
 ---
 
+## [0.6.2] - 2026-12-11
+
+### Added
+
+- A counting-wrapper debounce test (real repository, 250 ms window, fake-time pumps)
+  proving no search before the window, exactly one after, and a reset on retype; M7 now
+  fails.
+- Continue-row card tests: "Ch. 48 · page 12", "Next: Ch. 8 · 12 unread" with the bar
+  hidden for next entries, "Oneshot"/"Extra 1" labels, and activation passing the entry
+  ids/page; a repository-level root-cause test showing `watchContinueReading` emits for a
+  `saveProgress`-seeded title.
+
+### Fixed documentation
+
+- The 0.6.1 entry's test counts are superseded by this version's counts.
+
 ## [0.6.1] - 2026-12-11
 
 ### Added

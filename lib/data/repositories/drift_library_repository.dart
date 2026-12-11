@@ -26,7 +26,7 @@ import '../mappers/manga_mapper.dart';
 import '../mappers/manga_source_mapper.dart';
 
 /// Drift-backed [LibraryRepository].
-final class DriftLibraryRepository implements LibraryRepository {
+class DriftLibraryRepository implements LibraryRepository {
   DriftLibraryRepository(this._db, {required this.ids, required this.clock})
     : _writer = ChapterWriter(_db, ids: ids, clock: clock);
 
