@@ -14,9 +14,15 @@ import '../core/database/pre_migration_backup.dart';
 import '../core/l10n/mori_strings.dart';
 import '../core/logging/app_logger.dart';
 import '../core/utilities/clock.dart';
+import '../core/utilities/id_generator.dart';
 import '../core/utilities/single_instance.dart';
+import '../data/local/local_library_service.dart';
+import '../data/repositories/drift_chapter_repository.dart';
 import '../data/repositories/drift_fetch_cache_repository.dart';
+import '../data/repositories/drift_library_repository.dart';
+import '../data/repositories/drift_settings_repository.dart';
 import '../data/repositories/drift_source_repository.dart';
+import '../data/sources/local/local_source.dart';
 import '../dev/demo_data.dart';
 import '../domain/repositories/fetch_cache_repository.dart';
 import 'mori_app.dart';
@@ -83,6 +89,7 @@ Future<void> bootstrap() async {
         }
       }
       await _installCloseHook(database);
+      _refreshLocalLibraryInBackground(database, paths);
       runApp(
         ProviderScope(
           overrides: [
@@ -163,6 +170,34 @@ Future<StartupResult> prepareStartup({
   }
 
   return StartupResult.ready(database);
+}
+
+/// Kicks off the Local Files refresh without blocking the first frame.
+///
+/// Built directly on the opened [database] (the providers are not readable
+/// before `runApp`). [LocalLibraryService.refreshInBackground] is a no-op
+/// when no local root is configured and logs — never throws — on failure.
+void _refreshLocalLibraryInBackground(AppDatabase database, DataPaths paths) {
+  const clock = SystemClock();
+  final settings = DriftSettingsRepository(database, clock: clock);
+  final service = LocalLibraryService(
+    source: LocalSource(settingsRepository: settings),
+    library: DriftLibraryRepository(
+      database,
+      ids: const UuidV7Generator(),
+      clock: clock,
+    ),
+    chapters: DriftChapterRepository(
+      database,
+      ids: const UuidV7Generator(),
+      clock: clock,
+    ),
+    settings: settings,
+    paths: paths,
+    clock: clock,
+    ids: const UuidV7Generator(),
+  );
+  unawaited(service.refreshInBackground());
 }
 
 /// Applies the window geometry and chrome from `docs/DESIGN.md` §3.4.

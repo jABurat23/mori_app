@@ -1,6 +1,7 @@
 # MORI — Source System
 
-> **Status:** v0.1 · normative · December 2026
+> **Status:** v0.7.0 · normative · December 2026 (§2 is the implemented contract;
+> §3 governs future network sources)
 > Read alongside `docs/ARCHITECTURE.md` (when written) and `docs/DATABASE.md`.
 
 The source layer is the highest-risk part of MORI. Most of this document exists to keep
@@ -19,179 +20,121 @@ removing a source must never destroy a user's library.
    `manga_sources` rows `unavailable`. Library entries, progress, and history remain.
 4. **Adapters are quarantined.** An adapter may not touch the database. It returns
    models; a repository decides what to persist.
-5. **Normalise at the boundary.** No source-specific type crosses into `domain/`.
+5. **Normalise at the boundary.** Only the domain source models in `domain/sources/`
+   cross it — never Drift rows, JSON maps, or adapter-internal types.
 
 ---
 
 ## 2. The contract
 
+The contract is intentionally minimal — five members, all in
+`domain/sources/source_adapter.dart`:
+
 ```dart
-// data/sources/contracts/source_adapter.dart
-
 abstract interface class SourceAdapter {
-  SourceDescriptor get descriptor;
+  /// Stable source id, e.g. `local`. Stored on `manga_sources.source_id`.
+  String get id;
 
-  /// Popular / trending listing. Throw [UnsupportedCapability] if not supported.
-  Future<MangaPage> popular({int page = 1});
+  /// Every series the source currently offers, in display order.
+  Future<List<SeriesSummary>> listSeries();
 
-  /// Latest releases across the source.
-  Future<MangaPage> latest({int page = 1});
+  /// Full metadata for one series.
+  Future<SeriesDetails> details(String mangaKey);
 
-  Future<MangaPage> search({
-    required String query,
-    int page = 1,
-    FilterState filters = const FilterState.empty(),
-  });
+  /// The chapter list of one series, best-known-first.
+  Future<List<RemoteChapter>> chapters(String mangaKey);
 
-  /// Optional. Sources with no filters return [FilterState.empty] from [filters].
-  List<SourceFilter> get filters;
-
-  Future<SourceManga> mangaDetails(SourceMangaRef ref);
-
-  Future<List<SourceChapter>> chapters(SourceMangaRef ref);
-
-  /// Must return absolute URLs plus any required request headers.
-  Future<List<SourcePage>> pages(SourceChapterRef ref);
-
-  Future<void> close();
+  /// Resolved pages of one chapter, dense 0..n-1 by pageIndex.
+  Future<List<ReaderPage>> pages(String mangaKey, String chapterKey);
 }
 ```
+
+`pages()` returns the reader's own `ReaderPage` — the adapter never knows MORI
+ids, so each page arrives with `chapterId: ''` and the caller stamps the
+persisted chapter id when storing (`ChapterRepository.replacePages` requires the
+match). URLs are always absolute; the local source uses `file:` URIs and the
+`mori-archive:` scheme (§4.1).
 
 Deliberately **not** part of the contract:
 
+- No descriptor object, no popular/latest/search/filters. A future network
+  source adds a *separate* browse capability interface rather than widening this
+  one; the reader and the import service only need the five members above.
 - No database access. No Riverpod. No UI callbacks.
-- No `Observable`/streams. Everything is `Future`.
+- No streams. Everything is `Future`.
 - No "update chapter list" method — that is a repository concern built from
-  `chapters()` plus comparison against stored rows.
+  `chapters()` plus the shared chapter writer (`docs/DATABASE.md` §3.13 rule 3).
 
-### 2.1 Descriptor
+### 2.1 Models
+
+All three models live in `domain/sources/` and are Freezed value types:
 
 ```dart
-class SourceDescriptor {
-  final String id;            // 'local', 'mangadex', 'js:example.org'
-  final String displayName;
-  final String version;       // semver of the adapter itself
-  final String lang;          // BCP-47 or 'all'
-  final SourceKind kind;      // builtin | local | extension
-
-  final bool supportsLatest;
-  final bool supportsSearch;
-  final bool supportsFilters;
-
-  /// True when pages need a cookie/Referer that only a browser context provides.
-  final bool requiresWebView;
-
-  /// Politeness knobs, enforced by the host HTTP client, not the adapter.
-  final Duration minRequestSpacing;
-  final int maxConcurrent;
+class SeriesSummary {           // domain/sources/series_summary.dart
+  final String key;             // the source's own series key
+  final String title;
+  final String? coverPath;      // only when the source can supply one loose
 }
-```
 
-The **host** enforces `minRequestSpacing` and `maxConcurrent`. An adapter that ignores
-them cannot cause a flood.
-
-### 2.2 Models
-
-```dart
-class SourceMangaRef  { final String sourceId; final String key; }
-class SourceChapterRef { final String sourceId; final String mangaKey; final String key; }
-
-class SourceManga {
+class SeriesDetails {           // domain/sources/series_details.dart
   final String key;
   final String title;
   final List<String> altTitles;
-  final String url;
-  final String? thumbnailUrl;
   final String? description;
   final String? author;
   final String? artist;
   final List<String> genres;
-  final PublicationStatus status;   // unknown|ongoing|completed|hiatus|cancelled
+  final MangaStatus status;     // unknown|ongoing|completed|hiatus|cancelled
   final int? year;
+  final String? coverPath;      // absolute local path, or null (see §4.1 covers)
 }
 
-class SourceChapter {
-  final String key;
-  final String name;            // as displayed by the source
+class RemoteChapter {           // domain/sources/remote_chapter.dart
+  final String key;             // the source's own chapter key
+  final String name;            // full source label, before number parsing
+  final String numberDisplay;   // '12.5', 'Oneshot', 'Extra 1'
   final double? number;         // parsed; null when unparseable
   final String? volume;
-  final String? url;
-  final DateTime? publishedAt;
-  final String? scanlator;
+  final String? title;
   final String? lang;
-}
-
-class SourcePage {
-  final int index;              // 0-based, must be dense and ascending
-  final String url;             // absolute
-  final Map<String, String> headers;  // Referer, User-Agent, Cookie
-}
-
-class MangaPage {
-  final List<SourceManga> items;
-  final bool hasNextPage;
+  final int? pageCount;
+  final DateTime? publishedAt;
 }
 ```
 
-**`SourcePage.headers` is not optional polish.** A large share of sources reject
-hotlinked images without a matching `Referer`. Dropping the header map means those
-sources render blank pages and look like a reader bug.
+`SeriesDetails` mirrors the snapshotted `manga` columns (`docs/DATABASE.md`
+§3.1): the import service copies these fields into a `LibraryAddition` at
+add-time and never re-reads the source for them. `RemoteChapter` mirrors
+`ChapterDraft` field for field under source-side names. Page `pageIndex` must
+be dense (`0..n-1`) — sparse indices corrupt "page 47 of 180" and progress
+math, so an adapter either yields every page or fails loudly.
 
-`index` must be dense (`0..n-1`). If a source omits a page, the adapter inserts a
-placeholder or fails loudly — sparse indices corrupt "page 47 of 180" and progress math.
+### 2.2 Errors
 
-### 2.3 Filters
+There is no shared exception hierarchy: each adapter defines typed exceptions
+next to itself (`data/sources/local/local_exceptions.dart` for the local source)
+and the import service translates them into user-facing outcomes. The local set:
 
-```dart
-sealed class SourceFilter {
-  final String id; final String name;
-}
-class FilterCheck   extends SourceFilter { final bool value; }
-class FilterTri     extends SourceFilter { final int state; } // 0=ignore,1=include,2=exclude
-class FilterSelect  extends SourceFilter { final List<FilterOption> options; final int selected; }
-class FilterText    extends SourceFilter { final String value; }
-class FilterGroup   extends SourceFilter { final List<SourceFilter> children; }
-class FilterSort    extends SourceFilter { final Set<String> options; final int index; }
-```
-
-`FilterState` is an immutable map of `id → value`. It is serialisable so a browse query
-can round-trip through the router.
-
-### 2.4 Errors
-
-```dart
-sealed class SourceException implements Exception {
-  final String sourceId;
-  final String? message;
-}
-
-class SourceNetworkException    extends SourceException { final bool retryable; }
-class SourceRateLimitException  extends SourceException { final Duration retryAfter; }
-class SourceNotFoundException   extends SourceException {}
-class SourceParseException      extends SourceException { final String? hint; final String? snippet; }
-class SourceBlockedException    extends SourceException { final ChallengeKind kind; } // cloudflare|captcha|login
-class SourceAuthRequiredException extends SourceException {}
-class UnsupportedCapability     extends SourceException { final String capability; }
-class SourceDisabledException   extends SourceException {}
-```
-
-The UI maps these to four user-facing outcomes only:
-
-| Exception | UI |
+| Exception | When |
 |---|---|
-| `SourceNetworkException`, `SourceRateLimitException` | "Can't reach {source}. Retrying…" + manual retry |
-| `SourceBlockedException`, `SourceAuthRequiredException` | "This source needs a browser session." + open webview |
-| `SourceNotFoundException` | "Not found on this source." |
-| `SourceParseException` | "This source changed and needs an update." + report link |
+| `LocalRootUnavailableException` | No root configured, or the root is not a readable directory |
+| `LocalSeriesNotFoundException` | The series folder does not exist under the root |
+| `LocalChapterNotFoundException` | The chapter key is not in the series' scan |
+| `LocalPageAccessException` | A page URL is malformed or resolves outside the root |
+| `LocalPageTooLargeException` | One page exceeds the 64 MiB loader cap |
 
-`SourceParseException` should always carry the offending selector or a short body
-snippet — that is the difference between a fixable report and a useless one.
+Failure paths throw these typed exceptions — never raw `FileSystemException`s
+leaking through the adapter boundary. Per-file damage (one corrupt archive,
+one malformed `ComicInfo.xml`) is *not* an exception: the scan records a
+`LocalProblem` (path + reason), logs it, and continues with the rest.
 
 ---
 
 ## 3. Politeness policy (host-enforced)
 
-Non-negotiable, and enforced in `core/networking/source_http_client.dart`:
+Non-negotiable for every *network* source, and enforced in
+`core/networking/source_http_client.dart`. The local source (§4.1) makes no
+network calls at all, so none of this applies to it:
 
 | Rule | Value |
 |---|---|
@@ -230,23 +173,87 @@ DB blob.
 ### 4.1 `local` — Local Files (MVP source #1)
 
 The most important source, and the one that makes "local-first" true rather than
-marketing.
+marketing. Implemented in `lib/data/sources/local/` behind the §2 contract;
+import/refresh lives in `lib/data/local/local_library_service.dart`.
 
-- Watches one or more user-chosen folders (read-only; MORI never mutates them).
-- **Folder layout, in priority order:**
-  1. `Series/Chapter 01.cbz` — folder = manga, archive = chapter (recommended)
-  2. `Series/Vol 01/Ch 01.zip` — nested volume folders
-- Archive formats: `.cbz`, `.zip` (MVP). `.cbr` (RAR) is deferred — `unrar` licensing
-  and shelling out to 7-Zip are both real costs for a small gain.
-- Page order: natural sort of archive entries (`2.jpg` < `10.jpg`). Implement natural
-  sort once, in `core/utilities/natural_sort.dart`, and test it — lexicographic sort is
-  the #1 bug in every local reader.
-- Cover: `cover.jpg` alongside the archive, else first page of the first chapter,
-  cached to disk.
-- Dimensions: read from the archive entry header where cheap, else decode once on first
-  open and persist into `pages`.
-- Identity: `source_manga_key` = folder name; `source_chapter_key` = archive filename.
-  Renames therefore look like a new title — acceptable for MVP, documented.
+- **Configuration:** one root folder, stored in `settings` under the key
+  `local.rootPath` (`docs/DATABASE.md` §3.10). Read-only: MORI never mutates the
+  user's folders. If the key is unset, or the root is missing or unreadable,
+  every operation throws `LocalRootUnavailableException` before touching
+  anything else — a refresh with a dead root changes nothing (no link is marked
+  unavailable, no chapter is touched).
+- **Layout:**
+  - A *series* is an immediate subfolder of the root. Series are listed in
+    natural order (`core/utilities/natural_sort.dart`).
+  - A *chapter* is a `.cbz`/`.zip` archive (extension matched
+    case-insensitively), nested files included: the scan recurses through
+    volume folders (`Series/Vol 1/Ch 1.cbz`). `.cbr` (RAR) is deferred —
+    `unrar` licensing and shelling out to 7-Zip are both real costs for a small
+    gain.
+  - A non-root folder that *directly* contains images is one loose-image
+    chapter: its whole subtree is its pages, and no nested chapters are read
+    from inside it.
+  - Chapter keys are relative to the series folder with `/` separators
+    (`Vol 1/Ch 1.cbz`); `source_manga_key` is the series folder name.
+  - Hidden folders (dot-prefixed) and system folders (`$RECYCLE.BIN`,
+    `System Volume Information`, `@eaDir`) are skipped at every level.
+    Symlinks and junctions are never followed.
+- **Scanning** (`LocalScanner`) is synchronous filesystem work run off the UI
+  path, yielding between series. Archives are read through the `archive`
+  package's file-backed API (`InputFileStream` +
+  `ZipDecoder().decodeStream(verify: true)`): only the end-of-central-directory
+  and central directory are read to list a chapter; one entry decompresses on
+  demand. A corrupt archive becomes a `LocalProblem` and the scan continues
+  with the rest. Page candidates are image entries (`.jpg .jpeg .png .webp
+  .gif .bmp`, case-insensitive) minus junk (`Thumbs.db`, `.DS_Store`,
+  dotfiles) and any `__MACOSX` segment; order is natural sort
+  (`2.jpg` < `10.jpg`) — never lexicographic.
+- **`ignoredFiles`** counts every regular file the scan encounters but does not
+  use (unsupported chapter file, non-cover loose file, …). Pure junk
+  (`Thumbs.db`, `.DS_Store`, dotfiles, `__MACOSX` content) is filtered silently
+  and not counted.
+- **Chapter numbers** come from `parseChapterName`
+  (`domain/value_objects/chapter_name_parser.dart`): `Ch. 7`, `Chapter 7`,
+  `c007`, `#12` and bare `1.5` are recognised; the display falls back to the
+  parsed number, then the cleaned source name, then `Oneshot`. `publishedAt`
+  is the chapter file's last-modified time (UTC).
+- **`ComicInfo.xml`** (series-level file, else the first chapter archive's; a
+  chapter archive's own `ComicInfo.xml` overrides the chapter's title, number,
+  volume and language) maps onto `SeriesDetails`: `Series` → alt title only
+  when it differs from the folder name, `Summary` → description, `Writer` →
+  author, `Penciller` → artist, `Genre` → genres (split on `,`), `Year` →
+  year. Files over 1 MiB are ignored; malformed XML is ignored and logged —
+  it never fails a scan. The `Manga` flag is read by nobody today; treating
+  `Manga=1` series as a future setting is deliberate.
+- **Covers:** a loose image in the series folder whose stem (case-insensitive)
+  is `cover`, `coverart`, `folder` or `poster` wins; otherwise the first page
+  of the first chapter. At add-time the cover bytes are copied to
+  `covers/<mangaId>.<ext>` (`docs/DATABASE.md` §2) and attached; a cover that
+  cannot be read is logged and the title is still added without one.
+- **Page URLs:** loose pages are plain `file:` URIs. Archive pages use
+  `mori-archive:<percent-encoded absolute archive path>!/<percent-encoded entry
+  name>` — encoding both sides means a literal `!` or `/` in either part can
+  never be mistaken for the separator. `LocalPageLoader` resolves the page,
+  requires it to be inside the configured root *after* `resolveSymbolicLinks`
+  (so `..` tricks, other drives and symlink escapes are rejected with
+  `LocalPageAccessException`), caps one page at 64 MiB
+  (`LocalPageTooLargeException`, checked against the central directory before
+  decompression), and decompresses exactly one entry.
+- **Import / refresh** (`LocalLibraryService`): adding snapshots metadata and
+  the cover through the repositories; existing titles with the same
+  normalised title are reported as `possibleDuplicateIds` (the add still
+  proceeds) and a second add of the same series throws
+  `LibraryEntryExistsException`. Refresh is single-flight, scans once up
+  front, then per linked series: found on disk → upsert chapters and mark the
+  link `ok`; folder gone while the root still scans → mark the link
+  `unavailable`. Refresh never deletes chapters — a chapter that disappears
+  from disk keeps its row, its id and its progress. `refreshInBackground()`
+  (called unawaited at startup) is a no-op without a configured root and logs
+  rather than throws on failure.
+- **Identity limitation (accepted):** keys are folder/file names, so renaming
+  a series folder or chapter file looks exactly like a removal plus an
+  addition — the old chapters stay in the library, marked unavailable only
+  when the whole series folder vanishes.
 - No network, no rate limits, no Cloudflare. It is the source the reader is developed
   against, and it must keep working offline forever.
 
@@ -295,10 +302,9 @@ Rules:
 - Deleting a source's *cached data* (covers, page lists) is a separate, explicit,
   user-initiated action in Settings → Data Management.
 
-A "Test source" button in Settings → Sources calls `popular(page: 1)` and reports
-latency, result count, and the exact exception on failure. Adapter version and
-`SourceParseException` counts surface there — that is how a solo maintainer finds
-which adapter broke without telemetry.
+A "Test source" button in Settings → Sources calls `listSeries()` and reports
+latency, result count, and the exact exception on failure — that is how a solo
+maintainer finds which adapter broke without telemetry.
 
 ---
 
@@ -325,24 +331,25 @@ Do not build this now. Do design the seams so it fits.
 
 ## 7. Testing
 
-Every adapter must pass one shared contract suite
-(`test/unit/sources/adapter_contract_test.dart`):
+Every adapter must satisfy the §2 contract, exercised offline against real
+files (`test/support/local_fixture.dart` builds temporary roots with real CBZ
+archives — no test touches the network):
 
-1. `popular()` returns ≥1 item with non-empty `key` and `title`.
-2. `search()` respects pagination and never returns duplicates within a page.
-3. `mangaDetails()` on an item from (1) returns a matching `key`.
-4. `chapters()` are sorted and have unique `key`s.
-5. `pages()` indices are dense `0..n-1`.
-6. `pages()` URLs are absolute; headers include a `Referer` when the source needs one.
-7. Every failure path throws a `SourceException` subtype — never a raw `DioException`
-   or `TypeError`.
+1. `listSeries()` returns one summary per series, non-empty `key` and `title`.
+2. `details(key)` on an item from (1) returns a matching `key`.
+3. `chapters()` are in natural order and have unique `key`s.
+4. `pages()` indices are dense `0..n-1` and URLs are absolute (local: `file:` /
+   `mori-archive:` per §4.1).
+5. Page bytes load through the source's own loader; anything outside the
+   configured root and anything over the size cap is rejected.
+6. Every failure path throws a typed adapter exception (§2.2) — never a raw
+   `FileSystemException` or `TypeError` leaking across the boundary. Per-file
+   damage (corrupt archive, malformed `ComicInfo.xml`) is a recorded problem,
+   not an exception, and never fails the whole scan.
 
-Plus **fixture tests**: save real HTML into `test/fixtures/<source>/` and parse it
-offline. When a source changes, the fixture test tells you exactly which selector
-broke, with no network and no flakiness.
-
-`FakeSourceAdapter` (in-memory, 3 manga × 5 chapters × 8 pages) backs widget and
-reader tests so no test ever touches the network.
+Plus **fixture tests**: `ComicInfo.xml` samples and layout trees under a temp
+root, parsed offline. When the local layout rules change, the fixture test
+tells you exactly which case broke, with no network and no flakiness.
 
 ---
 

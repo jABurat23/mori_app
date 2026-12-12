@@ -1,5 +1,21 @@
 ---
 
+## [0.7.0] - 2026-12-12
+
+### Added
+
+- **Local Files source**: point MORI at one folder of `.cbz`/`.zip` chapters and image
+  folders and import series into the library — metadata (including `ComicInfo.xml`)
+  and covers are snapshotted at add-time, pages read in natural order, and a startup
+  refresh keeps linked series in sync without ever deleting chapters or progress.
+- A settings store (`local.rootPath`) and the domain source-adapter contract
+  (`listSeries` / `details` / `chapters` / `pages`) that future sources will build on.
+
+### Fixed
+
+- Library progress bars are always determinate (a chapter opened but never scrolled
+  now shows 0% instead of an endlessly animating bar), with a regression test.
+
 ## [0.6.7] - 2026-12-12
 
 ### Changed

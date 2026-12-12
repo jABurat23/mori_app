@@ -47,6 +47,7 @@ source for every path. Nothing else may hardcode a folder name under the root:
 | `<root>/mori.sqlite` | The library database (`DataPaths.databaseFile`) |
 | `<root>/backups/` | Pre-migration copies (`pre-migration-v<from>.db`) |
 | `<root>/cache/http/` | Disk-backed source response bodies (`FetchCacheRepository`) |
+| `<root>/covers/` | Cover files snapshotted at add-time, named `<mangaId>.<ext>` (`DataPaths.covers`) |
 | `<root>/logs/` | Rotating local logs (`mori-YYYY-MM-DD.log`, 7-day retention) |
 
 The logger used to write under the Roaming app-support directory. Those old files are
@@ -336,10 +337,21 @@ CREATE TABLE settings (
 );
 ```
 
-Keep it a string map at the storage layer; expose typed Dart accessors. Window geometry
+Keep it a string map at the storage layer; expose typed Dart accessors
+(`SettingsRepository`, `lib/domain/repositories/settings_repository.dart`). Window geometry
 lives here too (`window.x`, `window.y`, `window.w`, `window.h`, `window.maximized`,
 `sidebar.collapsed`) — and it must be validated against connected monitors on restore or
 the window opens off-screen.
+
+Known keys beyond window geometry:
+
+| Key | Meaning |
+|---|---|
+| `local.rootPath` | Absolute path of the one Local Files root folder (`settingsKeyLocalRoot`); absent = local source not configured (`docs/SOURCES.md` §4.1) |
+
+Writes are a single transaction: `set` upserts on the primary key and stamps
+`updated_at` from the injected clock; `remove` deletes the row. No cache — every
+read is a query, so a mid-session root change is picked up by the next scan.
 
 ### 3.11 `source_fetch_cache`
 
@@ -405,8 +417,9 @@ not suggestions; the tests under `test/data/repositories/` assert them.
 
 1. **One transaction per user action.** `add`, `linkSource`, `upsertChapters`,
    `saveProgress`, `setRead`, `replacePages`, `unlinkSource`, `reorder`, `merge`,
-   `ensureBuiltinSources`, `BookmarkRepository.add` and every fetch-cache write and sweep
-   pass each open one transaction. Partial rows are never observable.
+   `setLinkStatus`, `setCoverPath`, `ensureBuiltinSources`, `BookmarkRepository.add`
+   and every fetch-cache write and sweep pass each open one transaction. Partial rows
+   are never observable.
    The shared chapter writer runs inside the caller's transaction, so the title, source
    record, chapters, stats and library entry commit or roll back together.
 2. **Source metadata upserts never touch `enabled` or `installed_at`.** Reinstalling or
@@ -517,6 +530,16 @@ not suggestions; the tests under `test/data/repositories/` assert them.
     come from one `customSelect` grouped by link, and the primary link is chosen in Dart so
     the tie rule is explicit; the stream re-emits when `manga_sources`, `chapters`,
     `chapter_state` or `library_entries` changes.
+17. **Link health and the snapshotted cover are single-column writes.**
+    `setLinkStatus(mangaSourceId, status)` rewrites one `manga_sources.status`
+    (`ok`/`stale`/`unavailable`) and nothing else — no chapter, progress or stats
+    rows move — and throws `EntityNotFoundException` when the link does not exist.
+    The Local Files refresh uses it to mark a vanished series folder `unavailable`
+    (and back to `ok` when it reappears) without deleting library data.
+    `setCoverPath(mangaId, coverPath)` sets or clears `manga.cover_path` the same
+    way; the import service attaches the copied cover file right after `add`
+    commits, because the repository assigns the manga id the file is named after.
+    Both are transactional and throw `EntityNotFoundException` for unknown ids.
 
 ---
 

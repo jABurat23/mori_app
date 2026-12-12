@@ -142,6 +142,29 @@ class FakeLibraryRepository implements LibraryRepository {
   }
 
   @override
+  Future<void> setLinkStatus(
+    String mangaSourceId,
+    MangaSourceStatus status,
+  ) async {
+    calls.add(
+      RecordedCall('setLinkStatus', <String, Object?>{
+        'mangaSourceId': mangaSourceId,
+        'status': status,
+      }),
+    );
+  }
+
+  @override
+  Future<void> setCoverPath(String mangaId, String? coverPath) async {
+    calls.add(
+      RecordedCall('setCoverPath', <String, Object?>{
+        'mangaId': mangaId,
+        'coverPath': coverPath,
+      }),
+    );
+  }
+
+  @override
   Future<void> updateStatus(String mangaId, LibraryStatus status) async {
     calls.add(
       RecordedCall('updateStatus', <String, Object?>{

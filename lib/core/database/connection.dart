@@ -85,6 +85,10 @@ final class DataPaths {
   /// `<root>/logs` — the rotating local log files.
   Directory get logs => Directory(p.join(root.path, 'logs'));
 
+  /// `<root>/covers` — cover files snapshotted at add-time, named
+  /// `<mangaId>.<ext>` (`docs/DATABASE.md` §2).
+  Directory get covers => Directory(p.join(root.path, 'covers'));
+
   /// Resolves the root from the environment (see [resolveDataDirectory]).
   static Future<DataPaths> resolve({Map<String, String>? environment}) async {
     return DataPaths(await resolveDataDirectory(environment: environment));

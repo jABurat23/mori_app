@@ -11,6 +11,7 @@ import '../../domain/entities/manga.dart';
 import '../../domain/entities/manga_source.dart';
 import '../../domain/enums/library_sort.dart';
 import '../../domain/enums/library_status.dart';
+import '../../domain/enums/manga_source_status.dart';
 import '../../domain/exceptions/entity_not_found_exception.dart';
 import '../../domain/exceptions/library_entry_exists_exception.dart';
 import '../../domain/read_models/library_card_stats.dart';
@@ -429,6 +430,31 @@ class DriftLibraryRepository implements LibraryRepository {
       }
     });
   }
+
+  @override
+  Future<void> setLinkStatus(String mangaSourceId, MangaSourceStatus status) =>
+      _db.transaction(() async {
+        final updated =
+            await (_db.update(
+              _db.mangaSources,
+            )..where((t) => t.id.equals(mangaSourceId))).write(
+              MangaSourcesCompanion(status: Value(status.storageValue)),
+            );
+        if (updated == 0) {
+          throw EntityNotFoundException('manga source', mangaSourceId);
+        }
+      });
+
+  @override
+  Future<void> setCoverPath(String mangaId, String? coverPath) =>
+      _db.transaction(() async {
+        final updated =
+            await (_db.update(_db.manga)..where((t) => t.id.equals(mangaId)))
+                .write(MangaCompanion(coverPath: Value(coverPath)));
+        if (updated == 0) {
+          throw EntityNotFoundException('manga', mangaId);
+        }
+      });
 
   @override
   Future<void> updateStatus(String mangaId, LibraryStatus status) =>
