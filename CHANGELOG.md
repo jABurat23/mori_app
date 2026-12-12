@@ -1,5 +1,17 @@
 ---
 
+## [0.6.7] - 2026-12-12
+
+### Changed
+
+- `REVIEWER_CONTEXT.md` is no longer tracked in the public repository; it remains on
+  disk as local agent context, and earlier revisions remain in the git history.
+
+### Fixed
+
+- The Library search-debounce test now runs entirely in fake time and is deterministic;
+  it previously raced the operating system's timer granularity.
+
 ## [0.6.6] - 2026-12-11
 
 ### Fixed

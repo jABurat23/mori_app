@@ -159,6 +159,10 @@ Placement rules:
   your context, read it from `docs/prompts/` or stop and ask; do not rebuild it from
   memory or from an earlier brief.
 
+### Reviewer context
+
+REVIEWER_CONTEXT.md is a local, untracked file maintained by agents for the reviewer; keep updating it on disk and never commit it.
+
 ### Design-specific rules
 
 - `MoriShape.r(n)` instead of `BorderRadius.circular(n)` — continuous corners.
