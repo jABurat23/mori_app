@@ -1,7 +1,7 @@
 name: mori
 description: "MORI - Your library. Your pace. A standalone manga and manhwa reader for Windows."
 publish_to: 'none'
-version: 0.7.0+1
+<version: 0.8.0+1
 
 environment:
   sdk: ^3.14.0
@@ -65,6 +65,22 @@ flutter:
       fonts:
         - asset: assets/fonts/Phosphor-Fill.ttf
 
-  # Geist / Geist Mono are not bundled yet — see docs/DESIGN.md §4 and CHANGELOG 0.2.0.
-  # assets:
-  #   - assets/fonts/
+    # Geist / Geist Mono, bundled as assets (SIL OFL 1.1 — see
+    # assets/fonts/OFL.txt). Official source: Vercel Geist font release
+    # v1.10.0, https://github.com/vercel/geist-font/releases/download/v1.10.0/geist-font-v1.10.0.zip
+    - family: Geist
+      fonts:
+        - asset: assets/fonts/Geist-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Geist-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Geist-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Geist-Bold.ttf
+          weight: 700
+    - family: Geist Mono
+      fonts:
+        - asset: assets/fonts/GeistMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/GeistMono-Medium.ttf
+          weight: 500

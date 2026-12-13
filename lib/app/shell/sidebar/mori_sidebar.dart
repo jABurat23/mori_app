@@ -1,15 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../../core/l10n/mori_strings.dart';
 import '../../../shared/icons/mori_icons.dart';
 import '../../../shared/widgets/mori_focus_ring.dart';
 import '../../theme/mori_colors.dart';
+import '../../theme/mori_shape.dart';
 import '../../theme/motion.dart';
 import '../../theme/radii.dart';
 import '../../theme/spacing.dart';
 import '../mori_destination.dart';
 import '../shell_providers.dart';
+import '../title_bar/mori_title_bar.dart';
 
 /// The collapsible navigation rail.
 ///
@@ -58,7 +61,23 @@ class MoriSidebar extends ConsumerWidget {
       ),
       child: Column(
         children: <Widget>[
-          const SizedBox(height: MoriSpacing.xs),
+          // The wordmark lives inside the sidebar now (v2 unification): the
+          // sidebar runs from the very top of the window, and this strip is
+          // part of the drag region, so the window still drags from here.
+          SizedBox(
+            height: MoriSpacing.titleBarHeight,
+            child: DragToMoveArea(
+              child: Padding(
+                padding: EdgeInsets.only(left: expanded ? MoriSpacing.lg : 0),
+                child: Align(
+                  alignment: expanded ? Alignment.centerLeft : Alignment.center,
+                  child: expanded
+                      ? const MoriWordmark()
+                      : const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
           for (final (index, destination) in MoriDestination.primary.indexed)
             _SidebarRow(
               icon: destination.icon,
@@ -185,9 +204,9 @@ class _SidebarRowState extends State<_SidebarRow> {
       duration: MoriMotion.hover,
       curve: MoriMotion.hoverCurve,
       height: 32,
-      decoration: BoxDecoration(
+      decoration: MoriShape.decoration(
         color: background,
-        borderRadius: MoriRadii.mdAll,
+        radius: MoriRadii.pill,
       ),
       // The label is laid out at its natural width and clipped by the shrinking pill,
       // rather than reflowing inside it. A `Row` that tries to fit a fixed-width icon
@@ -265,7 +284,7 @@ class _SidebarRowState extends State<_SidebarRow> {
             : null,
         child: MoriFocusRing(
           visible: _focused,
-          borderRadius: MoriRadii.mdAll,
+          borderRadius: MoriRadii.pillAll,
           child: pill,
         ),
       ),

@@ -16,9 +16,20 @@ abstract final class MoriSpacing {
   static const double huge = 48;
   static const double giant = 64;
 
-  /// Content gutters from `docs/DESIGN.md` §3.4.
-  static const double contentHorizontal = 32;
+  /// Content gutters from `docs/DESIGN.md` §3.4, tightened to the Visual
+  /// language v2 page side padding in v0.8.0. [MoriPageHeader] and every
+  /// screen's content share this left edge — that is the alignment contract.
+  static const double contentHorizontal = 28;
   static const double contentVertical = 28;
+
+  /// Page side padding (v2): the one left edge for headers and content.
+  static const double pageSide = 28;
+
+  /// Minimum height of the shared page header row (v2).
+  static const double pageHeaderHeight = 52;
+
+  /// Vertical rhythm between page sections (v2).
+  static const double sectionGap = 20;
 
   static const EdgeInsets contentPadding = EdgeInsets.symmetric(
     horizontal: contentHorizontal,

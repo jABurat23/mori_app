@@ -290,6 +290,11 @@ idempotent (a second seed changes nothing). Run it with:
 flutter run -d windows --dart-define=MORI_DEMO=true
 ```
 
+Debug builds may also pin the starting theme with
+`--dart-define=MORI_THEME=light|dark|system` (ignored in release builds, which
+always start in system mode). Both combines with the demo library above, e.g.
+`flutter run -d windows --dart-define=MORI_DEMO=true --dart-define=MORI_THEME=light`.
+
 ---
 
 ## 9. Do not

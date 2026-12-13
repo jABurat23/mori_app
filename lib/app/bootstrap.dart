@@ -31,6 +31,7 @@ import 'shell/window_material.dart';
 import 'startup_failure_app.dart';
 import 'startup_result.dart';
 import 'theme/spacing.dart';
+import 'theme/theme_mode.dart';
 
 /// Keeps the window's close listener alive for the app's lifetime; a local
 /// would be garbage-collected and the window would close with an open
@@ -64,10 +65,16 @@ Future<void> bootstrap() async {
 
   // Resolved before the first frame so the window never flashes the wrong material.
   // `ThemeMode.system` is the only preference that exists until the settings table
-  // lands, so the platform brightness is the correct initial guess.
-  await MoriWindowMaterial.initialize(
-    isDark: PlatformDispatcher.instance.platformBrightness == Brightness.dark,
-  );
+  // lands, so the platform brightness is the correct initial guess — unless the
+  // debug-only `MORI_THEME` define pins a mode for inspection.
+  final initialMode = initialThemeMode;
+  final initialDark = switch (initialMode) {
+    ThemeMode.light => false,
+    ThemeMode.dark => true,
+    ThemeMode.system =>
+      PlatformDispatcher.instance.platformBrightness == Brightness.dark,
+  };
+  await MoriWindowMaterial.initialize(isDark: initialDark);
 
   final startup = await prepareStartup(paths: paths);
 

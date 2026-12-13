@@ -11,6 +11,13 @@ import '../../../shared/widgets/mori_focus_ring.dart';
 /// `docs/DESIGN.md` §1.
 enum MoriCaptionGlyph { minimize, maximize, restore, close }
 
+/// The glyph for the maximize/restore caption button in a given window state.
+///
+/// Extracted from `WindowControls` so the state→glyph mapping is unit-testable
+/// without a native window: maximized shows restore, anything else maximize.
+MoriCaptionGlyph captionGlyphForMaximized(bool isMaximized) =>
+    isMaximized ? MoriCaptionGlyph.restore : MoriCaptionGlyph.maximize;
+
 /// A single window caption button.
 ///
 /// Hover fills the whole button and the close button turns `danger` on hover, which is
@@ -72,52 +79,59 @@ class _MoriCaptionButtonState extends State<MoriCaptionButton> {
 
     return Tooltip(
       message: widget.tooltip,
-      child: FocusableActionDetector(
+      child: Semantics(
+        button: true,
         enabled: _enabled,
-        mouseCursor: _enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        onShowHoverHighlight: (value) {
-          if (value != _hovered) {
-            setState(() => _hovered = value);
-          }
-        },
-        onShowFocusHighlight: (value) {
-          if (value != _focused) {
-            setState(() => _focused = value);
-          }
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (intent) {
-              if (_enabled) {
-                widget.onPressed!();
-              }
-              return null;
-            },
-          ),
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
-          onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
-          onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
-          child: AnimatedContainer(
-            duration: MoriMotion.hover,
-            curve: MoriMotion.hoverCurve,
-            width: MoriSpacing.captionButtonWidth,
-            height: MoriSpacing.titleBarHeight,
-            color: background,
-            child: MoriFocusRing(
-              visible: _focused,
-              borderRadius: BorderRadius.zero,
-              child: Center(
-                child: CustomPaint(
-                  size: const Size(10, 10),
-                  painter: _CaptionGlyphPainter(
-                    glyph: widget.glyph,
-                    color: foreground,
+        label: widget.tooltip,
+        child: FocusableActionDetector(
+          enabled: _enabled,
+          mouseCursor: _enabled
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.basic,
+          onShowHoverHighlight: (value) {
+            if (value != _hovered) {
+              setState(() => _hovered = value);
+            }
+          },
+          onShowFocusHighlight: (value) {
+            if (value != _focused) {
+              setState(() => _focused = value);
+            }
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (intent) {
+                if (_enabled) {
+                  widget.onPressed!();
+                }
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onPressed,
+            onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
+            onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
+            onTapCancel: _enabled
+                ? () => setState(() => _pressed = false)
+                : null,
+            child: AnimatedContainer(
+              duration: MoriMotion.hover,
+              curve: MoriMotion.hoverCurve,
+              width: MoriSpacing.captionButtonWidth,
+              height: MoriSpacing.titleBarHeight,
+              color: background,
+              child: MoriFocusRing(
+                visible: _focused,
+                borderRadius: BorderRadius.zero,
+                child: Center(
+                  child: CustomPaint(
+                    size: const Size(12, 12),
+                    painter: _CaptionGlyphPainter(
+                      glyph: widget.glyph,
+                      color: foreground,
+                    ),
                   ),
                 ),
               ),
@@ -140,15 +154,19 @@ class _CaptionGlyphPainter extends CustomPainter {
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..strokeJoin = StrokeJoin.miter;
+      ..strokeWidth = 1.2
+      ..strokeJoin = StrokeJoin.miter
+      ..strokeCap = StrokeCap.square;
 
     canvas.save();
     canvas.translate(size.width / 2, size.height / 2);
 
-    // Half-extent of the 10×10 glyph box. 4.5 rather than 5 so the 1px stroke lands
-    // inside the box instead of half outside it.
-    const double extent = 4.5;
+    // Half-extent of the 12×12 glyph box. The pre-v0.8.0 box was 10×10 at 1px
+    // stroke with the restore panes offset by only 1.5px: the two strokes
+    // merged into a trash-can/clipboard blob, and the close crossing read as a
+    // doubled X. A 12px box, a 1.2px stroke and a 4px restore offset keep every
+    // glyph one clean shape.
+    const double extent = 5.4;
 
     switch (glyph) {
       case MoriCaptionGlyph.minimize:
@@ -163,15 +181,10 @@ class _CaptionGlyphPainter extends CustomPainter {
           paint,
         );
       case MoriCaptionGlyph.restore:
-        // Back pane, then front pane, the way Windows draws "restore".
-        canvas.drawRect(
-          const Rect.fromLTRB(-extent + 1.5, -extent, extent, extent - 1.5),
-          paint,
-        );
-        canvas.drawRect(
-          const Rect.fromLTRB(-extent, -extent + 1.5, extent - 1.5, extent),
-          paint,
-        );
+        // Back pane, then front pane, offset diagonally by 4px — enough for
+        // two distinct squares instead of one merged blob.
+        canvas.drawRect(const Rect.fromLTRB(-1.4, -extent, extent, 1.4), paint);
+        canvas.drawRect(const Rect.fromLTRB(-extent, -1.4, 1.4, extent), paint);
       case MoriCaptionGlyph.close:
         canvas.drawLine(
           const Offset(-extent, -extent),

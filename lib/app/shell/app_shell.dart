@@ -79,32 +79,50 @@ class AppShell extends ConsumerWidget {
               : colors.surface,
           body: DragToResizeArea(
             resizeEdgeSize: 6,
-            child: Column(
+            // Visual language v2 unification: the sidebar runs from the very
+            // top of the window (wordmark inside it), the content reserves a
+            // 40px strip at its top, and the window controls overlay that
+            // strip at the top right. The strip is transparent over Mica and
+            // solid `surface` otherwise; the content below it stays opaque.
+            child: Stack(
               children: <Widget>[
-                const MoriTitleBar(),
-                Expanded(
-                  child: Row(
-                    children: <Widget>[
-                      MoriSidebar(
-                        expanded: expanded,
-                        canToggle: !autoCollapsed,
-                        selectedIndex: selectedIndex,
-                        onSelect: select,
-                        onToggle: () =>
-                            ref.read(sidebarExpandedProvider.notifier).toggle(),
-                      ),
-                      Expanded(
-                        // Content is always opaque — translucent content is the
-                        // fastest way to destroy text contrast (`DESIGN.md` §5.2).
-                        child: ClipRect(
-                          child: ColoredBox(
-                            color: colors.surface,
-                            child: navigationShell,
+                Row(
+                  children: <Widget>[
+                    MoriSidebar(
+                      expanded: expanded,
+                      canToggle: !autoCollapsed,
+                      selectedIndex: selectedIndex,
+                      onSelect: select,
+                      onToggle: () =>
+                          ref.read(sidebarExpandedProvider.notifier).toggle(),
+                    ),
+                    Expanded(
+                      child: Column(
+                        children: <Widget>[
+                          const SizedBox(height: MoriSpacing.titleBarHeight),
+                          Expanded(
+                            // Content is always opaque — translucent content is the
+                            // fastest way to destroy text contrast (`DESIGN.md` §5.2).
+                            child: ClipRect(
+                              child: ColoredBox(
+                                color: colors.surface,
+                                child: navigationShell,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
+                ),
+                Positioned(
+                  left: expanded
+                      ? MoriSpacing.sidebarExpanded
+                      : MoriSpacing.sidebarCollapsed,
+                  right: 0,
+                  top: 0,
+                  height: MoriSpacing.titleBarHeight,
+                  child: const MoriTitleBar(),
                 ),
               ],
             ),

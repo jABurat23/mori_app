@@ -1,5 +1,36 @@
 ---
 
+<## [0.8.0] - 2026-12-13
+
+### Added
+
+- Visual language v2 in both themes: real continuous (superellipse) corners via
+  `MoriShape`, layered elevation tokens, and the new shared components
+  `MoriSegmentedControl`, `MoriSearchField`, `showMoriSheet` and `MoriSurface`
+- Geist and Geist Mono bundled with the app (SIL OFL 1.1), with Segoe UI and
+  Cascadia Mono as the Windows fallback stack
+
+### Changed
+
+- The Library restyle: one shared page header on every screen, shelves as a
+  segmented control with counts, a filled search field, and Continue Reading
+  cards on raised surfaces with continuous cover corners
+- The shell is unified: the wordmark lives inside the sidebar and the window
+  controls overlay the top right of the content, translucent over Mica and
+  solid otherwise
+- Remove/Unlink confirmations and the Sources dialog are now sheets, with the
+  same wording, button order and Cancel-first focus as before; the startup
+  failure screen uses the shared header and a sheet-like panel
+- Window-control tooltips now use British spelling (Minimise, Maximise), and
+  the not-yet-built sections say so plainly ("coming soon")
+
+### Fixed
+
+- The restore-down window glyph no longer renders as a merged blob, and the
+  close glyph reads as a single clean cross at caption-button size
+- Two muted text colours were darkened so small text clears WCAG AA on every
+  surface in the light theme
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

@@ -101,4 +101,56 @@ abstract final class MoriIcons {
     fontFamily: _regular,
     matchTextDirection: true,
   );
+
+  // ── Visual language v2 controls ──────────────────────────────────────────
+  // Codepoints cross-checked against phosphor_flutter 2.1.0's generated
+  // constants (magnifyingGlass/x/check/caretDown/star) and verified present
+  // in the vendored fonts' cmaps.
+  static const IconData magnifyingGlass = IconData(
+    0xe30c,
+    fontFamily: _regular,
+    matchTextDirection: true,
+  );
+
+  static const IconData x = IconData(
+    0xe4f6,
+    fontFamily: _regular,
+    matchTextDirection: true,
+  );
+
+  static const IconData xCircle = IconData(
+    0xe4f8,
+    fontFamily: _regular,
+    matchTextDirection: true,
+  );
+
+  static const IconData check = IconData(
+    0xe182,
+    fontFamily: _regular,
+    matchTextDirection: true,
+  );
+
+  static const IconData caretDown = IconData(
+    0xe136,
+    fontFamily: _regular,
+    matchTextDirection: true,
+  );
+
+  static const IconData star = IconData(
+    0xe46a,
+    fontFamily: _regular,
+    matchTextDirection: true,
+  );
+
+  static const IconData starFill = IconData(
+    0xe46a,
+    fontFamily: _fill,
+    matchTextDirection: true,
+  );
+
+  static const IconData folderOpen = IconData(
+    0xe256,
+    fontFamily: _regular,
+    matchTextDirection: true,
+  );
 }

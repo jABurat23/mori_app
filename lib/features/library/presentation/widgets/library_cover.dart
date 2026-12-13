@@ -3,10 +3,15 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/theme/mori_colors.dart';
+import '../../../../app/theme/mori_shape.dart';
+import '../../../../app/theme/radii.dart';
+import '../../../../app/theme/typography.dart';
 
 /// A cover: the image at [coverPath] when it exists and decodes, otherwise a
 /// flat tint with the title's first letter.
 ///
+/// Corners are continuous (Visual language v2): the image is clipped by the
+/// [MoriShape] superellipse at the cover radius token, not a circular arc.
 /// The fallback is deterministic, so a missing file never flashes a loading
 /// spinner and a card never collapses. [coverColor] is the source's own colour
 /// (0xFFAARRGGBB); `null` uses the neutral surface token.
@@ -18,7 +23,7 @@ class LibraryCover extends StatelessWidget {
     this.coverColor,
     this.width,
     this.height,
-    this.radius = 8,
+    this.radius = MoriRadii.cover,
   });
 
   final String title;
@@ -33,7 +38,7 @@ class LibraryCover extends StatelessWidget {
     final fallback = _CoverFallback(
       title: title,
       color: coverColor,
-      radius: Radius.circular(radius),
+      radius: radius,
       letterSize: height == null ? 40 : height! * 0.38,
     );
 
@@ -42,8 +47,8 @@ class LibraryCover extends StatelessWidget {
     if (path == null) {
       image = fallback;
     } else {
-      image = ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
+      image = ClipPath(
+        clipper: ShapeBorderClipper(shape: MoriShape.r(radius)),
         child: Image.file(
           File(path),
           fit: BoxFit.cover,
@@ -70,7 +75,7 @@ class _CoverFallback extends StatelessWidget {
 
   final String title;
   final int? color;
-  final Radius radius;
+  final double radius;
   final double letterSize;
 
   @override
@@ -78,14 +83,13 @@ class _CoverFallback extends StatelessWidget {
     final colors = Theme.of(context).mori;
     final background = color == null ? colors.surfaceSunken : Color(color!);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.all(radius),
-      ),
+      decoration: MoriShape.decoration(color: background, radius: radius),
       child: Center(
         child: Text(
           _initial(title),
           style: TextStyle(
+            fontFamily: MoriType.sansFamily,
+            fontFamilyFallback: MoriType.sansFallback,
             fontSize: letterSize,
             fontWeight: FontWeight.w600,
             height: 1,

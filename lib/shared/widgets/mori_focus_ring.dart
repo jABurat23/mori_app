@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/mori_colors.dart';
+import '../../app/theme/mori_shape.dart';
 
 /// The focus-visible ring from `docs/DESIGN.md` §8.
 ///
@@ -68,14 +69,11 @@ class _RingPainter extends CustomPainter {
       size.height + inset * 2,
     );
     final grown = _grow(borderRadius, inset);
-    canvas.drawRRect(
-      RRect.fromRectAndCorners(
-        rect,
-        topLeft: grown.topLeft,
-        topRight: grown.topRight,
-        bottomLeft: grown.bottomLeft,
-        bottomRight: grown.bottomRight,
-      ),
+    // Continuous corners (v2): the ring follows the same superellipse as the
+    // surface it rings, grown by the gap — not a circular arc.
+    final shape = MoriShape.fromBorderRadius(grown);
+    canvas.drawPath(
+      shape.getOuterPath(rect),
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke

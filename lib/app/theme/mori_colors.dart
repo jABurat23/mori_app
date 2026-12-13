@@ -25,6 +25,8 @@ class MoriColors extends ThemeExtension<MoriColors> {
     required this.focusRing,
     required this.danger,
     required this.onDanger,
+    required this.shadow,
+    required this.highlight,
   });
 
   final Color surface;
@@ -48,6 +50,12 @@ class MoriColors extends ThemeExtension<MoriColors> {
   final Color danger;
   final Color onDanger;
 
+  /// Ink for layered elevation shadows. Always applied with an alpha.
+  final Color shadow;
+
+  /// Top-edge highlight used instead of a heavy shadow in dark sheets/cards.
+  final Color highlight;
+
   static const light = MoriColors(
     surface: MoriPalette.paper,
     surfaceRaised: MoriPalette.whiteSurface,
@@ -65,6 +73,8 @@ class MoriColors extends ThemeExtension<MoriColors> {
     focusRing: MoriPalette.lightFocusRing,
     danger: MoriPalette.terracottaInk,
     onDanger: MoriPalette.whiteSurface,
+    shadow: MoriPalette.lightShadow,
+    highlight: MoriPalette.paper,
   );
 
   static const dark = MoriColors(
@@ -84,6 +94,8 @@ class MoriColors extends ThemeExtension<MoriColors> {
     focusRing: MoriPalette.darkAccent,
     danger: MoriPalette.darkDanger,
     onDanger: MoriPalette.deepMoss,
+    shadow: MoriPalette.darkShadow,
+    highlight: MoriPalette.warmText,
   );
 
   @override
@@ -104,6 +116,8 @@ class MoriColors extends ThemeExtension<MoriColors> {
     Color? focusRing,
     Color? danger,
     Color? onDanger,
+    Color? shadow,
+    Color? highlight,
   }) {
     return MoriColors(
       surface: surface ?? this.surface,
@@ -122,6 +136,8 @@ class MoriColors extends ThemeExtension<MoriColors> {
       focusRing: focusRing ?? this.focusRing,
       danger: danger ?? this.danger,
       onDanger: onDanger ?? this.onDanger,
+      shadow: shadow ?? this.shadow,
+      highlight: highlight ?? this.highlight,
     );
   }
 
@@ -147,6 +163,8 @@ class MoriColors extends ThemeExtension<MoriColors> {
       focusRing: Color.lerp(focusRing, other.focusRing, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
       onDanger: Color.lerp(onDanger, other.onDanger, t)!,
+      shadow: Color.lerp(shadow, other.shadow, t)!,
+      highlight: Color.lerp(highlight, other.highlight, t)!,
     );
   }
 }

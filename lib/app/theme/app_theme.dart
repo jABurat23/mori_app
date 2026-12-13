@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'mori_colors.dart';
+import 'mori_shape.dart';
 import 'radii.dart';
 import 'typography.dart';
 
@@ -58,10 +59,10 @@ abstract final class MoriTheme {
       visualDensity: VisualDensity.standard,
       tooltipTheme: TooltipThemeData(
         waitDuration: const Duration(milliseconds: 400),
-        decoration: BoxDecoration(
+        decoration: MoriShape.decoration(
           color: colors.surfaceRaised,
-          borderRadius: MoriRadii.smAll,
-          border: Border.all(color: colors.border),
+          radius: MoriRadii.sm,
+          side: BorderSide(color: colors.border),
         ),
         textStyle: textTheme.labelSmall?.copyWith(color: colors.onSurface),
       ),
