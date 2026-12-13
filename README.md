@@ -35,10 +35,13 @@ What works today:
 - **Data layer** for chapters, reading progress, bookmarks, history, page cache, fetch
   cache, duplicate merge and source links, exercised against real in-memory SQLite in
   tests.
+- **Local Files source**: one configured folder of `.cbz`/`.zip` chapters and image
+  folders, scanned (natural page order, `ComicInfo.xml` metadata, covers) and imported
+  into the library with a startup refresh that never deletes chapters.
 - **Demo library**: a debug-only ten-title library so the UI can be explored without real
   data (see below).
 
-Not built yet: the reader UI, source browsing/adapters, updates and settings screens.
+Not built yet: the reader UI, source browsing UI, updates and settings screens.
 
 ## Build and run
 

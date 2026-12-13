@@ -4,6 +4,7 @@ import '../entities/chapter.dart';
 import '../entities/manga_source.dart';
 import '../enums/library_sort.dart';
 import '../enums/library_status.dart';
+import '../enums/manga_source_status.dart';
 import '../read_models/library_card_stats.dart';
 import '../read_models/library_item.dart';
 
@@ -94,6 +95,18 @@ abstract interface class LibraryRepository {
   /// leaves a title with nothing to read; the UI should offer remove() instead.
   /// Throws `EntityNotFoundException` when the link does not exist.
   Future<void> unlinkSource(String mangaSourceId);
+
+  /// Sets one link's health (`ok`/`stale`/`unavailable`) without touching
+  /// its chapters. Transactional; throws `EntityNotFoundException` for an
+  /// unknown link.
+  Future<void> setLinkStatus(String mangaSourceId, MangaSourceStatus status);
+
+  /// Sets (or clears) the snapshotted local cover file of a title.
+  ///
+  /// The Local Files import attaches the copied cover right after the add
+  /// commits, because the repository assigns the manga id the cover file is
+  /// named after. Throws `EntityNotFoundException` when absent.
+  Future<void> setCoverPath(String mangaId, String? coverPath);
 
   /// Changes the shelf. Throws `EntityNotFoundException` when absent.
   Future<void> updateStatus(String mangaId, LibraryStatus status);

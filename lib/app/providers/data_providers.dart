@@ -4,19 +4,24 @@ import '../../core/database/app_database.dart';
 import '../../core/database/connection.dart';
 import '../../core/utilities/clock.dart';
 import '../../core/utilities/id_generator.dart';
+import '../../data/local/local_library_service.dart';
 import '../../data/repositories/drift_bookmark_repository.dart';
 import '../../data/repositories/drift_chapter_repository.dart';
 import '../../data/repositories/drift_fetch_cache_repository.dart';
 import '../../data/repositories/drift_history_repository.dart';
 import '../../data/repositories/drift_library_repository.dart';
 import '../../data/repositories/drift_manga_merge_repository.dart';
+import '../../data/repositories/drift_settings_repository.dart';
 import '../../data/repositories/drift_source_repository.dart';
+import '../../data/sources/local/local_page_loader.dart';
+import '../../data/sources/local/local_source.dart';
 import '../../domain/repositories/bookmark_repository.dart';
 import '../../domain/repositories/chapter_repository.dart';
 import '../../domain/repositories/fetch_cache_repository.dart';
 import '../../domain/repositories/history_repository.dart';
 import '../../domain/repositories/library_repository.dart';
 import '../../domain/repositories/manga_merge_repository.dart';
+import '../../domain/repositories/settings_repository.dart';
 import '../../domain/repositories/source_repository.dart';
 
 /// The open database, provided once by `bootstrap()`.
@@ -93,5 +98,34 @@ final fetchCacheRepositoryProvider = Provider<FetchCacheRepository>((ref) {
     ref.watch(appDatabaseProvider),
     clock: ref.watch(clockProvider),
     cacheDirectory: ref.watch(dataPathsProvider).httpCache,
+  );
+});
+
+final settingsRepositoryProvider = Provider<SettingsRepository>((ref) {
+  return DriftSettingsRepository(
+    ref.watch(appDatabaseProvider),
+    clock: ref.watch(clockProvider),
+  );
+});
+
+final localSourceProvider = Provider<LocalSource>((ref) {
+  return LocalSource(settingsRepository: ref.watch(settingsRepositoryProvider));
+});
+
+final localLibraryServiceProvider = Provider<LocalLibraryService>((ref) {
+  return LocalLibraryService(
+    source: ref.watch(localSourceProvider),
+    library: ref.watch(libraryRepositoryProvider),
+    chapters: ref.watch(chapterRepositoryProvider),
+    settings: ref.watch(settingsRepositoryProvider),
+    paths: ref.watch(dataPathsProvider),
+    clock: ref.watch(clockProvider),
+    ids: ref.watch(idGeneratorProvider),
+  );
+});
+
+final localPageLoaderProvider = Provider<LocalPageLoader>((ref) {
+  return LocalPageLoader(
+    settingsRepository: ref.watch(settingsRepositoryProvider),
   );
 });
