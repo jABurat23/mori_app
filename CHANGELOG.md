@@ -1,5 +1,26 @@
 ---
 
+## [0.9.0] - 2026-12-14
+
+### Added
+
+- The Browse screen for the Local Files source: choose a manga folder once,
+  then browse a read-only cover grid of every series MORI finds there
+- Add a series to your library from Browse, with a duplicate warning when a
+  title with the same name is already shelved; linked series are badged and
+  link straight to their Library entry
+- Change folder and Refresh controls, with a scanned-folder summary and
+  search over the current folder
+
+### Changed
+
+- Empty-state actions now sit at their natural, centred size instead of
+  stretching across the panel
+
+### Fixed
+
+- Buttons placed in an empty state no longer fill the whole panel width
+
 ## [0.8.1] - 2026-12-14
 
 ### Changed

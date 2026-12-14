@@ -12,10 +12,12 @@ import '../../domain/entities/chapter.dart';
 import '../../domain/enums/library_status.dart';
 import '../../domain/enums/manga_source_status.dart';
 import '../../domain/read_models/add_series_result.dart';
+import '../../domain/read_models/duplicate_hint.dart';
 import '../../domain/read_models/refresh_result.dart';
 import '../../domain/repositories/chapter_repository.dart';
 import '../../domain/repositories/library_repository.dart';
 import '../../domain/repositories/settings_repository.dart';
+import '../../domain/repositories/source_repository.dart';
 import '../../domain/sources/remote_chapter.dart';
 import '../../domain/value_objects/title_normalizer.dart';
 import '../sources/local/local_exceptions.dart';
@@ -37,6 +39,7 @@ final class LocalLibraryService {
     required this.library,
     required this.chapters,
     required this.settings,
+    required this.sources,
     required this.paths,
     required this.clock,
     required this.ids,
@@ -46,6 +49,10 @@ final class LocalLibraryService {
   final LibraryRepository library;
   final ChapterRepository chapters;
   final SettingsRepository settings;
+
+  /// Resolves source display names for [DuplicateHint.sourceNames]. Read-only.
+  final SourceRepository sources;
+
   final DataPaths paths;
 
   /// Injected for wiring symmetry with the repositories; timestamps and ids
@@ -110,6 +117,50 @@ final class LocalLibraryService {
       mangaId: item.manga.id,
       possibleDuplicateIds: possibleDuplicateIds,
     );
+  }
+
+  /// Re-scans the configured root for the Browse list without writing anything.
+  ///
+  /// This is exactly [LocalSource.scan] — kept as a named method so the Browse
+  /// controller reads as intent, and so [refresh] keeps its different meaning
+  /// (scan *and* update linked series). Throws
+  /// [LocalRootUnavailableException] when no usable root is configured.
+  Future<LocalScanResult> scanForBrowse() => source.scan();
+
+  /// Library titles whose normalised title equals [seriesKey]'s normalised
+  /// title, with the display names of the sources each is linked to.
+  ///
+  /// Read-only advice for the add sheet: nothing is linked, merged or written,
+  /// and the caller may still add the series (MORI creates a separate entry).
+  /// The series' own metadata is read through [source.details], so a series
+  /// that vanished from disk fails here rather than producing a stale hint.
+  Future<List<DuplicateHint>> findPossibleDuplicates(String seriesKey) async {
+    final details = await source.details(seriesKey);
+    final normalized = normalizeTitle(details.title);
+    final items = await library.watchLibrary().first;
+    final installed = await sources.watchInstalled().first;
+    final names = <String, String>{
+      for (final installedSource in installed)
+        installedSource.id: installedSource.displayName,
+    };
+
+    final hints = <DuplicateHint>[];
+    for (final item in items) {
+      if (normalizeTitle(item.manga.title) != normalized) {
+        continue;
+      }
+      final links = await library.watchLinks(item.manga.id).first;
+      hints.add(
+        DuplicateHint(
+          mangaId: item.manga.id,
+          title: item.manga.title,
+          sourceNames: <String>[
+            for (final link in links) names[link.sourceId] ?? link.sourceId,
+          ],
+        ),
+      );
+    }
+    return hints;
   }
 
   /// Re-scans the root once and syncs every linked local series.

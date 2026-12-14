@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/mori_strings.dart';
+import '../../features/browse/presentation/browse_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/library/presentation/library_screen.dart';
 import '../shell/app_shell.dart';
@@ -48,12 +49,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 Widget _screenFor(MoriDestination destination) => switch (destination) {
   MoriDestination.home => const HomeScreen(),
   MoriDestination.library => const LibraryScreen(),
-  MoriDestination.browse => PendingSection(
-    title: MoriStrings.browse,
-    icon: MoriDestination.browse.icon,
-    emptyTitle: MoriStrings.browsePendingTitle,
-    emptyMessage: MoriStrings.browsePendingMessage,
-  ),
+  MoriDestination.browse => const BrowseScreen(),
   MoriDestination.updates => PendingSection(
     title: MoriStrings.updates,
     icon: MoriDestination.updates.icon,

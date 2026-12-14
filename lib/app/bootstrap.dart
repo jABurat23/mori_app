@@ -87,6 +87,10 @@ Future<void> bootstrap() async {
           if (await seedDemoDatabase(database)) {
             AppLogger.log.info('Demo library seeded into MORI-demo');
           }
+          final folder = await seedDemoLocalLibrary(database, paths: paths);
+          if (folder != null) {
+            AppLogger.log.info('Demo manga folder ready at $folder');
+          }
         } catch (error, stackTrace) {
           AppLogger.log.severe(
             'Demo seeding failed; starting with the existing data',
@@ -200,6 +204,7 @@ void _refreshLocalLibraryInBackground(AppDatabase database, DataPaths paths) {
       clock: clock,
     ),
     settings: settings,
+    sources: DriftSourceRepository(database, clock: clock),
     paths: paths,
     clock: clock,
     ids: const UuidV7Generator(),

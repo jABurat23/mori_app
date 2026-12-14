@@ -196,7 +196,21 @@ class MoriEmptyState extends StatelessWidget {
               ),
               if (action != null) ...<Widget>[
                 const SizedBox(height: MoriSpacing.xl),
-                action!,
+                // The action slot owns the size contract: 20px side padding
+                // and a 120px minimum, centred. MoriButton shrinks to its
+                // label inside that minimum instead of filling the slot (an
+                // expanding alignment used to stretch it to the full 380px).
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: MoriSpacing.lg,
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 120),
+                      child: action!,
+                    ),
+                  ),
+                ),
               ],
             ],
           ),

@@ -207,6 +207,15 @@ class DriftLibraryRepository implements LibraryRepository {
   }
 
   @override
+  Stream<Set<String>> watchLinkedKeys(String sourceId) {
+    final query = _db.select(_db.mangaSources)
+      ..where((t) => t.sourceId.equals(sourceId));
+    return query.watch().map(
+      (rows) => <String>{for (final row in rows) row.sourceMangaKey},
+    );
+  }
+
+  @override
   Future<Chapter?> firstUnreadChapter(String mangaId) async {
     final links = await watchLinks(mangaId).first;
     if (links.isEmpty) {
