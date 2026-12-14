@@ -174,6 +174,9 @@ class _MoriSegmentedControlState<T> extends State<MoriSegmentedControl<T>> {
         child: MoriFocusRing(
           visible: _focused,
           borderRadius: MoriRadii.pillAll,
+          // 0.8.1: keep the track's visual left edge on the page gutter; the
+          // ring extends into the gutter when focused.
+          shiftLeft: MoriFocusRing.padding,
           child: track,
         ),
       ),

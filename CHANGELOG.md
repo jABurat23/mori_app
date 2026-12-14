@@ -1,6 +1,24 @@
 ---
 
-<## [0.8.0] - 2026-12-13
+## [0.8.1] - 2026-12-14
+
+### Changed
+
+- The top window strip, sidebar and page background now share one opaque
+  colour in both themes, so no seam shows between the strip and the page
+- The Continue Reading row fades out at its right edge when it overflows,
+  scrolls sideways with the mouse wheel, and brings the keyboard-focused
+  card fully into view
+- Page titles, section labels, the first Continue card, the shelf control
+  and the first cover now share one left edge at the page gutter
+
+### Fixed
+
+- Window-control glyphs can be inspected on a real window with the debug-only
+  `--dart-define=MORI_DEBUG_CAPTION=painted|none|segoe` switch (release builds
+  always paint)
+
+## [0.8.0] - 2026-12-13
 
 ### Added
 

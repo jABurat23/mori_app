@@ -45,9 +45,9 @@ section disagree, this section wins from 0.8.0 on.
 
 **Principles.** Calmer density; large bold page titles; segmented controls
 instead of tab rows; squircle (superellipse) corners everywhere; soft layered
-elevation; a translucent sidebar while Mica is available; sheets instead of
-centred dialogs; quiet icons. Windows conventions stay Windows: window
-controls top-right, `Ctrl` shortcuts, right-click menus.
+elevation; sheets instead of centred dialogs; quiet icons. Windows conventions
+stay Windows: window controls top-right, `Ctrl` shortcuts, right-click menus.
+(0.8.1: the sidebar and top strip are opaque — see the shell bullet below.)
 
 **Tokens.**
 
@@ -85,9 +85,22 @@ and carries tooltips/semantics where it is icon-bearing):
   (plus the legacy outline `danger`), sizes 32 and 40, loading state.
 - `MoriSurface` / `MoriCard`, restyled `MoriEmptyState`, and the shell:
   sidebar runs from the top of the window with the wordmark inside it; the
-  window controls overlay a 40px strip at the top right of the content —
-  transparent over Mica, a solid `surface` token otherwise; content below
-  the strip is always opaque.
+  window controls overlay a 40px strip at the top right of the content.
+  Since 0.8.1 the strip, the sidebar and the page background are the **same
+  opaque `surface` token in both themes** — translucency over Mica showed a
+  cool-grey seam against the warm page in the light theme. Mica capability
+  is still detected at startup in `bootstrap()`, but it no longer changes
+  any Flutter colour in this version.
+- Page gutter (0.8.1): the painted left edge of the page title, section
+  labels, the first Continue card surface, the segmented track and the
+  first cover all sit on the same 28px gutter. `MoriFocusRing` keeps its
+  reserved 4px padding (keyboard focus never shifts layout and the ring is
+  never removed); flush-left surfaces compensate visually with
+  `MoriFocusRing.shiftLeft`, so a focused ring may extend into the gutter.
+- Continue Reading row (0.8.1): when the row overflows, a ~32px fade to the
+  page colour hints at more content on the right (absent when the row
+  fits); the mouse wheel scrolls the row sideways, and keyboard focus
+  scrolls the focused card fully into view.
 
 **Windows vs macOS.**
 
@@ -95,19 +108,24 @@ and carries tooltips/semantics where it is icon-bearing):
 |---|---|
 | Calm spacing, big bold titles, segmented controls | Moss-green accent, warm paper neutrals |
 | Superellipse corners, soft layered shadows | Windows caption buttons (minimise/maximise/restore/close), never traffic lights |
-| Translucent sidebar over Mica, sheets over dialogs | Controls top-right, `Ctrl` shortcuts, right-click menus |
+| Sheets over dialogs | Controls top-right, `Ctrl` shortcuts, right-click menus |
 | Quiet glyphs, restrained motion | Geist/Geist Mono type, Phosphor icons |
 
 A blue accent, SF Pro, SF Symbols and any Apple branding/colours are
 deliberately absent. Both themes keep WCAG AA: every text pair ≥4.5:1 and the
 focus-ring boundary ≥3:1, locked by `contrast_test.dart`; the sidebar force-
 collapse below 1200px and the 1100px/150% fit are unchanged. Debug builds may
-pin the starting theme with `--dart-define=MORI_THEME=light|dark|system`.
+pin the starting theme with `--dart-define=MORI_THEME=light|dark|system`, and
+choose caption-glyph rendering with
+`--dart-define=MORI_DEBUG_CAPTION=painted|none|segoe` (0.8.1; `painted` is the
+default and release builds always paint).
 
 **Fonts and icons.** Geist and Geist Mono are bundled under `assets/fonts/`
 from the official Vercel release v1.10.0 under the SIL Open Font License 1.1
 (`OFL.txt` ships beside them; Windows fallback is Segoe UI / Cascadia Mono).
-Icons remain the vendored Phosphor set (MIT) — no SF Symbols.
+Full provenance — archive URL, release, retrieval date and per-file SHA-256 —
+is recorded in `assets/fonts/README.md` (0.8.1). Icons remain the vendored
+Phosphor set (MIT) — no SF Symbols.
 
 ---
 

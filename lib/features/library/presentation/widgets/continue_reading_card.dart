@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../app/theme/elevation.dart';
 import '../../../../app/theme/mori_colors.dart';
 import '../../../../app/theme/mori_shape.dart';
+import '../../../../app/theme/motion.dart';
 import '../../../../app/theme/radii.dart';
 import '../../../../domain/read_models/continue_entry.dart';
 import '../../../../domain/read_models/library_card_stats.dart';
@@ -42,6 +43,21 @@ class _ContinueReadingCardState extends State<ContinueReadingCard> {
     super.dispose();
   }
 
+  /// Brings this card fully into view when keyboard focus lands on it
+  /// (0.8.1), so Tab never leaves focus on a clipped card. No animation
+  /// under reduced motion.
+  void _scrollIntoView() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final reduced = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+      Scrollable.ensureVisible(
+        context,
+        duration: reduced ? Duration.zero : MoriMotion.control,
+        curve: MoriMotion.standard,
+      );
+    });
+  }
+
   String get _chapterLabel {
     final display = widget.entry.chapterNumberDisplay;
     return RegExp(r'^\d').hasMatch(display) ? 'Ch. $display' : display;
@@ -66,7 +82,12 @@ class _ContinueReadingCardState extends State<ContinueReadingCard> {
 
     return Focus(
       focusNode: _focusNode,
-      onFocusChange: (hasFocus) => setState(() => _focusVisible = hasFocus),
+      onFocusChange: (hasFocus) {
+        setState(() => _focusVisible = hasFocus);
+        if (hasFocus) {
+          _scrollIntoView();
+        }
+      },
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
@@ -79,6 +100,8 @@ class _ContinueReadingCardState extends State<ContinueReadingCard> {
           child: MoriFocusRing(
             visible: _focusVisible,
             borderRadius: MoriRadii.cardAll,
+            // 0.8.1: surface's visual left edge stays on the page gutter.
+            shiftLeft: MoriFocusRing.padding,
             child: SizedBox(
               height: 98,
               width: 260,

@@ -214,6 +214,10 @@ class _LibraryCardState extends State<LibraryCard> {
                   child: MoriFocusRing(
                     visible: _focusVisible,
                     borderRadius: MoriRadii.coverAll,
+                    // 0.8.1: cover (and title) visual left edge stays on the
+                    // page gutter — compensate the ring reserve (4) plus the
+                    // hover container's horizontal padding (3) below.
+                    shiftLeft: MoriFocusRing.padding + 3,
                     child: AnimatedContainer(
                       duration: _pressed ? MoriMotion.press : MoriMotion.hover,
                       curve: Curves.easeOut,

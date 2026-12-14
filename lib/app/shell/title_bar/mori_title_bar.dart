@@ -1,13 +1,11 @@
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../../core/l10n/mori_strings.dart';
 import '../../theme/mori_colors.dart';
 import '../../theme/spacing.dart';
-import '../shell_providers.dart';
 import 'mori_caption_button.dart';
 
 /// The MORI wordmark, now living inside the sidebar (Visual language v2).
@@ -41,18 +39,19 @@ class MoriWordmark extends StatelessWidget {
 /// sidebar's wordmark area carry the drag region: the empty stretch drags the
 /// window (and double-click maximises, and right-click opens the system menu —
 /// all handled by [DragToMoveArea]), while the caption buttons on the right do
-/// not. The strip is transparent over Mica and a solid `surface` otherwise.
-class MoriTitleBar extends ConsumerWidget {
+/// not. The strip is always the same opaque `surface` token as the page
+/// background (0.8.1): translucency showed a cool-grey seam against the warm
+/// page in the light theme, so Mica no longer changes any Flutter colour.
+class MoriTitleBar extends StatelessWidget {
   const MoriTitleBar({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final colors = Theme.of(context).mori;
-    final material = ref.watch(windowMaterialProvider);
 
     return Container(
       height: MoriSpacing.titleBarHeight,
-      color: material.isTranslucent ? Colors.transparent : colors.surface,
+      color: colors.surface,
       child: Row(
         children: <Widget>[
           const Expanded(child: DragToMoveArea(child: SizedBox.expand())),

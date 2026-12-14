@@ -8,7 +8,6 @@ import '../../shared/widgets/mori_page.dart';
 import '../theme/mori_colors.dart';
 import '../theme/spacing.dart';
 import 'mori_destination.dart';
-import 'shell_providers.dart';
 import 'sidebar/mori_sidebar.dart';
 import 'sidebar_controller.dart';
 import 'title_bar/mori_title_bar.dart';
@@ -35,7 +34,6 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).mori;
-    final material = ref.watch(windowMaterialProvider);
 
     // `DESIGN.md` §3.4: below 1200 logical pixels the sidebar force-collapses, whatever
     // the user asked for. At 150% scaling that is the difference between a usable grid
@@ -71,19 +69,17 @@ class AppShell extends ConsumerWidget {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          // Mica shows through wherever the chrome is transparent. When the compositor
-          // cannot paint it the whole window is opaque, which is the documented
-          // Windows 10 fallback.
-          backgroundColor: material.isTranslucent
-              ? Colors.transparent
-              : colors.surface,
+          // Always the opaque page token (0.8.1): Mica capability is still
+          // detected in bootstrap, but it no longer changes any Flutter
+          // colour, so no cool seam can show against the warm page.
+          backgroundColor: colors.surface,
           body: DragToResizeArea(
             resizeEdgeSize: 6,
             // Visual language v2 unification: the sidebar runs from the very
             // top of the window (wordmark inside it), the content reserves a
             // 40px strip at its top, and the window controls overlay that
-            // strip at the top right. The strip is transparent over Mica and
-            // solid `surface` otherwise; the content below it stays opaque.
+            // strip at the top right. The strip and the content below it are
+            // the same opaque `surface` token in both themes (0.8.1).
             child: Stack(
               children: <Widget>[
                 Row(

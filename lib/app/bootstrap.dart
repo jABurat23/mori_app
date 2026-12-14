@@ -235,6 +235,14 @@ void _configureWindow() {
   window
     ..title = MoriStrings.appName
     ..titleBarStyle = TitleBarStyle.hidden
+    // Belt-and-braces for 0.8.1: `hidden` already means "no title bar and no
+    // window control buttons", but the runner creates the window with
+    // `WS_OVERLAPPEDWINDOW` (which includes WS_CAPTION), so the native buttons
+    // exist until nativeapi restyles. This documented switch makes sure DWM
+    // can never draw its own buttons over the custom strip; it cannot affect
+    // dragging, Aero snap, resizing or Alt+Space, which need WS_THICKFRAME,
+    // WS_MINIMIZEBOX/WS_MAXIMIZEBOX and WS_SYSMENU, not WS_CAPTION.
+    ..isWindowControlButtonsVisible = false
     ..minimumSize = MoriSpacing.minimumWindowSize.toNative()
     ..center();
 

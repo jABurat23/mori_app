@@ -11,7 +11,6 @@ import '../../theme/motion.dart';
 import '../../theme/radii.dart';
 import '../../theme/spacing.dart';
 import '../mori_destination.dart';
-import '../shell_providers.dart';
 import '../title_bar/mori_title_bar.dart';
 
 /// The collapsible navigation rail.
@@ -45,7 +44,6 @@ class MoriSidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).mori;
-    final material = ref.watch(windowMaterialProvider);
 
     return AnimatedContainer(
       duration: MoriMotion.sidebar,
@@ -54,9 +52,9 @@ class MoriSidebar extends ConsumerWidget {
           ? MoriSpacing.sidebarExpanded
           : MoriSpacing.sidebarCollapsed,
       decoration: BoxDecoration(
-        color: material.isTranslucent
-            ? colors.surface.withValues(alpha: 0.72)
-            : colors.surface,
+        // Always the opaque page token (0.8.1): Mica detection stays in
+        // bootstrap, but no Flutter chrome colour follows it any more.
+        color: colors.surface,
         border: Border(right: BorderSide(color: colors.border)),
       ),
       child: Column(

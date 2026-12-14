@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -526,7 +528,7 @@ class _ShelvesBar extends StatelessWidget {
   };
 }
 
-class _ContinueSection extends StatelessWidget {
+class _ContinueSection extends StatefulWidget {
   const _ContinueSection({
     required this.entries,
     required this.stats,
@@ -538,7 +540,90 @@ class _ContinueSection extends StatelessWidget {
   final ValueChanged<ContinueEntry> onOpen;
 
   @override
+  State<_ContinueSection> createState() => _ContinueSectionState();
+}
+
+class _ContinueSectionState extends State<_ContinueSection> {
+  final ScrollController _controller = ScrollController();
+  bool _fadeVisible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_syncFade);
+    // The controller has no clients until the first layout, so the initial
+    // overflow state can only be read after the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncFade());
+  }
+
+  @override
+  void didUpdateWidget(covariant _ContinueSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncFade());
+  }
+
+  /// A vertical wheel tick over the row scrolls the row sideways (0.8.1).
+  ///
+  /// Trackpad horizontal deltas are left to the [Scrollable], which handles
+  /// them on axis; only the vertical component is converted here, because a
+  /// horizontal [Scrollable] ignores it.
+  ///
+  /// The event is claimed through the pointer-signal resolver. Without that,
+  /// the page's own vertical scrollable would also register for the same
+  /// tick and scroll the page down while the row slid sideways. Registration
+  /// happens only when the row can actually move; at either end the page
+  /// keeps the tick, which is what a user expects at the end of a row.
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !_controller.hasClients) {
+      return;
+    }
+    if (event.scrollDelta.dx != 0) {
+      return;
+    }
+    if (_rowTarget(event.scrollDelta.dy) == _controller.position.pixels) {
+      return;
+    }
+    GestureBinding.instance.pointerSignalResolver.register(event, (resolved) {
+      final scroll = resolved as PointerScrollEvent;
+      if (!mounted || !_controller.hasClients) return;
+      _controller.position.jumpTo(_rowTarget(scroll.scrollDelta.dy));
+      // Claim the tick so the page below does not scroll as well.
+      scroll.respond(allowPlatformDefault: false);
+    });
+  }
+
+  /// The row's clamped scroll offset after a wheel delta of [dy].
+  double _rowTarget(double dy) {
+    final position = _controller.position;
+    return (position.pixels + dy).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_syncFade);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// The right-edge fade exists only while the row actually overflows and
+  /// the end is not already in view (0.8.1 scroll hint).
+  void _syncFade() {
+    if (!_controller.hasClients) return;
+    final position = _controller.position;
+    final visible =
+        position.maxScrollExtent > 0.5 &&
+        position.pixels < position.maxScrollExtent - 0.5;
+    if (visible != _fadeVisible && mounted) {
+      setState(() => _fadeVisible = visible);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).mori;
     return Padding(
       padding: const EdgeInsets.only(bottom: MoriSpacing.sm),
       child: Column(
@@ -549,18 +634,47 @@ class _ContinueSection extends StatelessWidget {
           const SizedBox(height: MoriSpacing.sm),
           SizedBox(
             height: 106,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: entries.length,
-              separatorBuilder: (context, index) => const SizedBox(width: 16),
-              itemBuilder: (context, index) {
-                final entry = entries[index];
-                return ContinueReadingCard(
-                  entry: entry,
-                  stats: stats[entry.mangaId],
-                  onTap: () => onOpen(entry),
-                );
-              },
+            child: Stack(
+              children: <Widget>[
+                Listener(
+                  onPointerSignal: _handlePointerSignal,
+                  child: ListView.separated(
+                    controller: _controller,
+                    scrollDirection: Axis.horizontal,
+                    itemCount: widget.entries.length,
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(width: 16),
+                    itemBuilder: (context, index) {
+                      final entry = widget.entries[index];
+                      return ContinueReadingCard(
+                        entry: entry,
+                        stats: widget.stats[entry.mangaId],
+                        onTap: () => widget.onOpen(entry),
+                      );
+                    },
+                  ),
+                ),
+                if (_fadeVisible)
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 32,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        key: const ValueKey<String>('continue-row-fade'),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: <Color>[
+                              colors.surface.withValues(alpha: 0),
+                              colors.surface,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ],

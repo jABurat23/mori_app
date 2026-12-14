@@ -17,6 +17,7 @@ class MoriFocusRing extends StatelessWidget {
     required this.visible,
     required this.borderRadius,
     required this.child,
+    this.shiftLeft = 0,
   });
 
   /// Space reserved around [child] for the ring. Always applied.
@@ -36,9 +37,20 @@ class MoriFocusRing extends StatelessWidget {
 
   final Widget child;
 
+  /// Shifts the painted ring and child left by this many pixels without
+  /// changing layout (0.8.1 gutter compensation).
+  ///
+  /// The reserved [padding] is still laid out, so focus never shifts layout
+  /// and keyboard users keep their ring; only the *visual* left edge moves
+  /// back onto the page gutter, letting the ring extend into the gutter
+  /// itself. Flush-left surfaces (first covered card, segmented track,
+  /// continue cards) pass the amount their layout already sits right of the
+  /// gutter — normally [padding].
+  final double shiftLeft;
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final ring = Padding(
       padding: const EdgeInsets.all(padding),
       child: CustomPaint(
         foregroundPainter: visible
@@ -50,6 +62,10 @@ class MoriFocusRing extends StatelessWidget {
         child: child,
       ),
     );
+    if (shiftLeft == 0) {
+      return ring;
+    }
+    return Transform.translate(offset: Offset(-shiftLeft, 0), child: ring);
   }
 }
 
