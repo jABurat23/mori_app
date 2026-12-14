@@ -16,6 +16,7 @@ import 'package:mori/domain/enums/manga_status.dart';
 import 'package:mori/domain/value_objects/reading_progress.dart';
 import 'package:mori/features/library/application/library_providers.dart';
 import 'package:mori/features/library/presentation/widgets/library_card.dart';
+import 'package:mori/shared/icons/mori_icons.dart';
 
 import '../support/repository_support.dart';
 
@@ -622,7 +623,7 @@ void main() {
       await _pumpApp(tester, db, clock, ids);
       await _openLibrary(tester);
 
-      expect(find.byIcon(Icons.star), findsOneWidget);
+      expect(find.byIcon(MoriIcons.starFill), findsOneWidget);
       expect(
         find.byTooltip(
           'An Extremely Long Title That Should Be Truncated In The Grid',

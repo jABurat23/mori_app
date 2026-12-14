@@ -290,6 +290,19 @@ idempotent (a second seed changes nothing). Run it with:
 flutter run -d windows --dart-define=MORI_DEMO=true
 ```
 
+Debug builds may also pin the starting theme with
+`--dart-define=MORI_THEME=light|dark|system` (ignored in release builds, which
+always start in system mode). Both combines with the demo library above, e.g.
+`flutter run -d windows --dart-define=MORI_DEMO=true --dart-define=MORI_THEME=light`.
+
+Debug builds may also choose how the window caption buttons draw their glyphs
+with `--dart-define=MORI_DEBUG_CAPTION=painted|none|segoe` (default `painted`,
+ignored in release builds): `none` keeps the buttons clickable but paints no
+glyph (anything still visible is drawn natively underneath), and `segoe`
+draws the glyphs from Segoe Fluent Icons (U+E921/E922/E923/E8BB; fallback
+Segoe MDL2 Assets). Combine it with the demo library above to compare, e.g.
+`flutter run -d windows --dart-define=MORI_DEMO=true --dart-define=MORI_DEBUG_CAPTION=none`.
+
 ---
 
 ## 9. Do not

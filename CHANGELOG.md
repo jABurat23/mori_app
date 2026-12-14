@@ -1,5 +1,54 @@
 ---
 
+## [0.8.1] - 2026-12-14
+
+### Changed
+
+- The top window strip, sidebar and page background now share one opaque
+  colour in both themes, so no seam shows between the strip and the page
+- The Continue Reading row fades out at its right edge when it overflows,
+  scrolls sideways with the mouse wheel, and brings the keyboard-focused
+  card fully into view
+- Page titles, section labels, the first Continue card, the shelf control
+  and the first cover now share one left edge at the page gutter
+
+### Fixed
+
+- Window-control glyphs can be inspected on a real window with the debug-only
+  `--dart-define=MORI_DEBUG_CAPTION=painted|none|segoe` switch (release builds
+  always paint)
+
+## [0.8.0] - 2026-12-13
+
+### Added
+
+- Visual language v2 in both themes: real continuous (superellipse) corners via
+  `MoriShape`, layered elevation tokens, and the new shared components
+  `MoriSegmentedControl`, `MoriSearchField`, `showMoriSheet` and `MoriSurface`
+- Geist and Geist Mono bundled with the app (SIL OFL 1.1), with Segoe UI and
+  Cascadia Mono as the Windows fallback stack
+
+### Changed
+
+- The Library restyle: one shared page header on every screen, shelves as a
+  segmented control with counts, a filled search field, and Continue Reading
+  cards on raised surfaces with continuous cover corners
+- The shell is unified: the wordmark lives inside the sidebar and the window
+  controls overlay the top right of the content, translucent over Mica and
+  solid otherwise
+- Remove/Unlink confirmations and the Sources dialog are now sheets, with the
+  same wording, button order and Cancel-first focus as before; the startup
+  failure screen uses the shared header and a sheet-like panel
+- Window-control tooltips now use British spelling (Minimise, Maximise), and
+  the not-yet-built sections say so plainly ("coming soon")
+
+### Fixed
+
+- The restore-down window glyph no longer renders as a merged blob, and the
+  close glyph reads as a single clean cross at caption-button size
+- Two muted text colours were darkened so small text clears WCAG AA on every
+  surface in the light theme
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

@@ -6,9 +6,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/l10n/mori_strings.dart';
 import '../shared/widgets/mori_button.dart';
+import '../shared/widgets/mori_page.dart';
+import '../shared/widgets/mori_surface.dart';
 import 'startup_result.dart';
 import 'theme/app_theme.dart';
+import 'theme/elevation.dart';
 import 'theme/mori_colors.dart';
+import 'theme/radii.dart';
 import 'theme/spacing.dart';
 
 /// The app shown when the database cannot be opened.
@@ -35,6 +39,10 @@ class StartupFailureApp extends StatelessWidget {
 
 /// The failure screen body, split out so widget tests can pump it at a chosen
 /// text scale without rebuilding the app shell.
+///
+/// Restyled in v0.8.0 to the shared page header over a sheet-like panel, so
+/// the one screen a new user is guaranteed to see still speaks the same
+/// visual language as the rest of the app.
 class StartupFailureScreen extends StatelessWidget {
   const StartupFailureScreen({super.key, required this.failure, this.onQuit});
 
@@ -49,55 +57,67 @@ class StartupFailureScreen extends StatelessWidget {
     final colors = theme.mori;
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: MoriSpacing.contentPadding,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  MoriStrings.startupFailureTitle,
-                  style: theme.textTheme.headlineMedium,
-                ),
-                const SizedBox(height: MoriSpacing.md),
-                Text(failure.message, style: theme.textTheme.bodyMedium),
-                const SizedBox(height: MoriSpacing.xl),
-                Text(
-                  MoriStrings.startupDatabasePathLabel,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.onSurfaceMuted,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const MoriPageHeader(title: MoriStrings.startupFailureTitle),
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: MoriSpacing.contentPadding,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: MoriSurface(
+                    radius: MoriRadii.sheet,
+                    elevation: MoriElevationLevel.sheet,
+                    padding: MoriSpacing.dialogPadding,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          failure.message,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: MoriSpacing.xl),
+                        Text(
+                          MoriStrings.startupDatabasePathLabel,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onSurfaceMuted,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                        const SizedBox(height: MoriSpacing.xxs),
+                        SelectableText(
+                          failure.databasePath,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colors.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: MoriSpacing.xl),
+                        Wrap(
+                          spacing: MoriSpacing.xs,
+                          runSpacing: MoriSpacing.xs,
+                          children: <Widget>[
+                            MoriButton(
+                              label: MoriStrings.copyPath,
+                              tone: MoriButtonTone.primary,
+                              onPressed: _copyPath,
+                            ),
+                            MoriButton(
+                              label: MoriStrings.quit,
+                              onPressed: onQuit ?? () => exit(0),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: MoriSpacing.xxs),
-                SelectableText(
-                  failure.databasePath,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: colors.onSurface,
-                  ),
-                ),
-                const SizedBox(height: MoriSpacing.xl),
-                Wrap(
-                  spacing: MoriSpacing.xs,
-                  runSpacing: MoriSpacing.xs,
-                  children: <Widget>[
-                    MoriButton(
-                      label: MoriStrings.copyPath,
-                      tone: MoriButtonTone.primary,
-                      onPressed: _copyPath,
-                    ),
-                    MoriButton(
-                      label: MoriStrings.quit,
-                      onPressed: onQuit ?? () => exit(0),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

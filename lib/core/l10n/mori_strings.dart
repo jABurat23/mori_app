@@ -19,8 +19,8 @@ abstract final class MoriStrings {
   static const String tagline = 'Your library. Your pace.';
 
   // ── Window chrome ────────────────────────────────────────────────────────
-  static const String minimizeWindow = 'Minimize';
-  static const String maximizeWindow = 'Maximize';
+  static const String minimizeWindow = 'Minimise';
+  static const String maximizeWindow = 'Maximise';
   static const String restoreWindow = 'Restore';
   static const String closeWindow = 'Close';
 
@@ -48,18 +48,18 @@ abstract final class MoriStrings {
   static const String homeEmptyMessage =
       'Once you start reading, the chapter you left will wait for you here.';
 
-  static const String browsePendingTitle = 'Browse is not built yet';
+  static const String browsePendingTitle = 'Browse is coming soon';
   static const String browsePendingMessage =
-      'Source browsing arrives with the Local Files and MangaDex adapters.';
-  static const String updatesPendingTitle = 'Updates are not built yet';
+      'Add manga from your folders and sources here.';
+  static const String updatesPendingTitle = 'Updates are coming soon';
   static const String updatesPendingMessage =
-      'New chapters from your sources will collect here.';
-  static const String historyPendingTitle = 'No reading history yet';
+      'New chapters will appear here when they are available.';
+  static const String historyPendingTitle = 'History is coming soon';
   static const String historyPendingMessage =
-      'Chapters you open are recorded locally and listed here, newest first.';
-  static const String settingsPendingTitle = 'Settings are not built yet';
+      'Titles and chapters you open will appear here.';
+  static const String settingsPendingTitle = 'Settings are coming soon';
   static const String settingsPendingMessage =
-      'Appearance, reading, and source settings arrive with the settings table.';
+      'Appearance, reading and library options will live here.';
 
   // ── Startup failure ──────────────────────────────────────────────────────
   static const String startupFailureTitle = 'MORI could not start';
@@ -103,6 +103,7 @@ abstract final class MoriStrings {
   static const String continueReadingAction = 'Continue reading';
   static const String tryAgain = 'Try again';
   static const String cancel = 'Cancel';
+  static const String dismiss = 'Dismiss';
   static const String confirm = 'Remove';
   static const String actionFailed = 'That action could not be completed.';
   static const String moveToShelfTitle = 'Move to shelf';

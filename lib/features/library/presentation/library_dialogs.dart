@@ -2,46 +2,86 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/providers/data_providers.dart';
+import '../../../app/theme/mori_colors.dart';
+import '../../../app/theme/spacing.dart';
 import '../../../core/l10n/mori_strings.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../domain/entities/manga_source.dart';
 import '../../../domain/entities/source.dart';
 import '../../../domain/enums/library_status.dart';
 import '../../../shared/widgets/mori_button.dart';
+import '../../../shared/widgets/mori_sheet.dart';
 
 /// Shows a destructive confirmation with focus starting on Cancel.
 ///
-/// Returns `false` when the user cancels, presses Esc, or the dialog is dismissed
+/// Returns `false` when the user cancels, presses Esc, or the sheet is dismissed
 /// in any other way; the caller performs no write unless it is `true`.
+///
+/// Migrated to a sheet in v0.8.0 (Visual language v2) with its text, button
+/// order and Cancel-first default focus unchanged.
 Future<bool> confirmDestructiveDialog(
   BuildContext context, {
   required String title,
   required String body,
   required String confirmLabel,
 }) async {
-  final result = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(title),
-      content: Text(body),
-      actions: <Widget>[
-        TextButton(
-          key: const ValueKey<String>('confirm-cancel'),
-          autofocus: true,
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: Text(MoriStrings.cancel),
-        ),
-        const SizedBox(width: 8),
-        MoriButton(
-          key: const ValueKey<String>('confirm-confirm'),
-          label: confirmLabel,
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          tone: MoriButtonTone.danger,
-        ),
-      ],
-    ),
+  final result = await showMoriSheet<bool>(
+    context,
+    (_) =>
+        _ConfirmSheetBody(title: title, body: body, confirmLabel: confirmLabel),
   );
   return result ?? false;
+}
+
+class _ConfirmSheetBody extends StatelessWidget {
+  const _ConfirmSheetBody({
+    required this.title,
+    required this.body,
+    required this.confirmLabel,
+  });
+
+  final String title;
+  final String body;
+  final String confirmLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.mori;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(title, style: theme.textTheme.titleMedium),
+        const SizedBox(height: MoriSpacing.sm),
+        Text(
+          body,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceMuted,
+          ),
+        ),
+        const SizedBox(height: MoriSpacing.xl),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: <Widget>[
+            MoriButton(
+              key: const ValueKey<String>('confirm-cancel'),
+              label: MoriStrings.cancel,
+              autofocus: true,
+              onPressed: () => Navigator.of(context).pop(false),
+            ),
+            const SizedBox(width: MoriSpacing.xs),
+            MoriButton(
+              key: const ValueKey<String>('confirm-confirm'),
+              label: confirmLabel,
+              tone: MoriButtonTone.destructive,
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 /// Asks which shelf to move a title to.
@@ -81,7 +121,7 @@ Future<LibraryStatus?> showMoveToShelfDialog(
 
 /// Lists every source link of a title with a per-link Unlink action.
 ///
-/// Unlinking erases that source's chapters, progress and bookmarks; the dialog
+/// Unlinking erases that source's chapters, progress and bookmarks; the sheet
 /// asks for confirmation first and reports the result in a SnackBar.
 class SourcesDialog extends ConsumerStatefulWidget {
   const SourcesDialog({super.key, required this.mangaId, required this.title});
@@ -175,71 +215,124 @@ class _SourcesDialogState extends ConsumerState<SourcesDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.mori;
     final links = ref
         .read(libraryRepositoryProvider)
         .watchLinks(widget.mangaId);
 
-    return AlertDialog(
-      title: Text(MoriStrings.sourcesTitle),
-      content: SizedBox(
-        width: 440,
-        child: _sourcesLoading
-            ? const Center(
-                child: SizedBox(
-                  height: 24,
-                  width: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              )
-            : _sourcesError != null
-            ? Text(MoriStrings.actionFailed)
-            : StreamBuilder<List<MangaSource>>(
-                stream: links,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Text(MoriStrings.actionFailed);
-                  }
-                  final linkList = snapshot.data ?? const <MangaSource>[];
-                  if (linkList.isEmpty) {
-                    return Text(MoriStrings.nothingOnThisShelf);
-                  }
-                  return ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: linkList.length,
-                    itemBuilder: (context, index) {
-                      final link = linkList[index];
-                      final source = _sourceFor(_sources, link.sourceId);
-                      final name =
-                          source?.displayName ??
-                          link.sourceTitle ??
-                          link.sourceId;
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(name),
-                        subtitle: Text(
-                          '${link.chapterCount ?? 0} chapters · '
-                          '${MoriStrings.sourceStatusLabel(link.status)}',
-                        ),
-                        trailing: TextButton(
-                          onPressed: source == null
-                              ? null
-                              : () => _unlink(
-                                  link,
-                                  source,
-                                  link.chapterCount ?? 0,
-                                ),
-                          child: Text(MoriStrings.unlinkAction),
-                        ),
-                      );
-                    },
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(MoriStrings.sourcesTitle, style: theme.textTheme.titleMedium),
+        const SizedBox(height: MoriSpacing.md),
+        if (_sourcesLoading)
+          const Center(
+            child: SizedBox(
+              height: 24,
+              width: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          )
+        else if (_sourcesError != null)
+          Text(
+            MoriStrings.actionFailed,
+            style: theme.textTheme.bodyMedium?.copyWith(color: colors.danger),
+          )
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 360),
+            child: StreamBuilder<List<MangaSource>>(
+              stream: links,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Text(
+                    MoriStrings.actionFailed,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.danger,
+                    ),
                   );
-                },
-              ),
-      ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(MoriStrings.cancel),
+                }
+                final linkList = snapshot.data ?? const <MangaSource>[];
+                if (linkList.isEmpty) {
+                  return Text(
+                    MoriStrings.nothingOnThisShelf,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceMuted,
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: linkList.length,
+                  itemBuilder: (context, index) {
+                    final link = linkList[index];
+                    final source = _sourceFor(_sources, link.sourceId);
+                    final name =
+                        source?.displayName ??
+                        link.sourceTitle ??
+                        link.sourceId;
+                    // A row rather than a ListTile: the v2 button (with its
+                    // focus-ring reserve) is wider than a ListTile trailing
+                    // slot allows at sheet widths.
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: MoriSpacing.xs,
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  name,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: colors.onSurface,
+                                  ),
+                                ),
+                                Text(
+                                  '${link.chapterCount ?? 0} chapters · '
+                                  '${MoriStrings.sourceStatusLabel(link.status)}',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.onSurfaceMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: MoriSpacing.sm),
+                          MoriButton(
+                            label: MoriStrings.unlinkAction,
+                            tone: MoriButtonTone.danger,
+                            size: MoriButtonSize.small,
+                            onPressed: source == null
+                                ? null
+                                : () => _unlink(
+                                    link,
+                                    source,
+                                    link.chapterCount ?? 0,
+                                  ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        const SizedBox(height: MoriSpacing.xl),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: <Widget>[
+            MoriButton(
+              label: MoriStrings.cancel,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ],
         ),
       ],
     );

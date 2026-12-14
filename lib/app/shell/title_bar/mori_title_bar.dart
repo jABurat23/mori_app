@@ -1,59 +1,60 @@
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../../core/l10n/mori_strings.dart';
 import '../../theme/mori_colors.dart';
 import '../../theme/spacing.dart';
-import '../shell_providers.dart';
 import 'mori_caption_button.dart';
 
-/// MORI's custom title bar.
+/// The MORI wordmark, now living inside the sidebar (Visual language v2).
 ///
-/// The native title bar is hidden in `bootstrap()`, so this widget is the only one: the
-/// wordmark and the empty stretch drag the window (and double-click to maximize, and
-/// right-click for the system menu — all handled by [DragToMoveArea]), while the caption
-/// buttons on the right do not.
+/// Positive letter-spacing stays here and on section labels only — that is
+/// the v2 tracking rule.
+class MoriWordmark extends StatelessWidget {
+  const MoriWordmark({super.key, this.centered = false});
+
+  final bool centered;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.mori;
+    return Text(
+      MoriStrings.appName,
+      style: theme.textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w600,
+        letterSpacing: 3,
+        color: colors.onSurface,
+      ),
+      textAlign: centered ? TextAlign.center : TextAlign.start,
+    );
+  }
+}
+
+/// The window-control strip overlaid at the top right of the content (v2).
 ///
-/// `docs/DESIGN.md` §5.2: the bar is Mica when the compositor supports it, and an opaque
-/// `surface` when it does not.
-class MoriTitleBar extends ConsumerWidget {
+/// The native title bar is hidden in `bootstrap()`, so this strip plus the
+/// sidebar's wordmark area carry the drag region: the empty stretch drags the
+/// window (and double-click maximises, and right-click opens the system menu —
+/// all handled by [DragToMoveArea]), while the caption buttons on the right do
+/// not. The strip is always the same opaque `surface` token as the page
+/// background (0.8.1): translucency showed a cool-grey seam against the warm
+/// page in the light theme, so Mica no longer changes any Flutter colour.
+class MoriTitleBar extends StatelessWidget {
   const MoriTitleBar({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final colors = theme.mori;
-    final material = ref.watch(windowMaterialProvider);
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).mori;
 
     return Container(
       height: MoriSpacing.titleBarHeight,
-      decoration: BoxDecoration(
-        color: material.isTranslucent ? Colors.transparent : colors.surface,
-        border: Border(bottom: BorderSide(color: colors.border)),
-      ),
+      color: colors.surface,
       child: Row(
         children: <Widget>[
-          Expanded(
-            child: DragToMoveArea(
-              child: Padding(
-                padding: const EdgeInsets.only(left: MoriSpacing.lg),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    MoriStrings.appName,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 3,
-                      color: colors.onSurface,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          const Expanded(child: DragToMoveArea(child: SizedBox.expand())),
           const WindowControls(),
         ],
       ),
@@ -152,6 +153,7 @@ class _WindowControlsState extends State<WindowControls> {
   @override
   Widget build(BuildContext context) {
     final window = _window;
+    final glyph = captionGlyphForMaximized(_isMaximized);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -164,17 +166,17 @@ class _WindowControlsState extends State<WindowControls> {
         // MaximizeButtonArea registers these bounds with the shell so Windows 11 opens
         // its snap layouts on hover — a hidden title bar otherwise takes that away.
         if (window == null)
-          const MoriCaptionButton(
-            glyph: MoriCaptionGlyph.maximize,
-            tooltip: MoriStrings.maximizeWindow,
+          MoriCaptionButton(
+            glyph: glyph,
+            tooltip: _isMaximized
+                ? MoriStrings.restoreWindow
+                : MoriStrings.maximizeWindow,
           )
         else
           MaximizeButtonArea(
             window: window,
             child: MoriCaptionButton(
-              glyph: _isMaximized
-                  ? MoriCaptionGlyph.restore
-                  : MoriCaptionGlyph.maximize,
+              glyph: glyph,
               tooltip: _isMaximized
                   ? MoriStrings.restoreWindow
                   : MoriStrings.maximizeWindow,

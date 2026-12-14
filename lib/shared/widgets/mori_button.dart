@@ -2,31 +2,50 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/mori_colors.dart';
+import '../../app/theme/mori_shape.dart';
 import '../../app/theme/motion.dart';
 import '../../app/theme/radii.dart';
 import '../../app/theme/spacing.dart';
 import 'mori_focus_ring.dart';
 
-/// Visual weight of a [MoriButton].
+/// Visual weight of a [MoriButton] (Visual language v2).
 enum MoriButtonTone {
-  /// Filled with the accent colour. One primary action per surface.
+  /// Filled with the accent (moss) colour. One primary action per surface.
   primary,
 
   /// Raised surface with a border. The default.
   secondary,
 
-  /// For destructive actions; the label and border use the danger role.
+  /// Borderless; fills only on hover/press. For quiet tertiary actions.
+  ghost,
+
+  /// Filled danger. For the confirming half of a destructive pair.
+  destructive,
+
+  /// Outline danger. Kept for existing call sites; prefer [destructive] for
+  /// the filled treatment in sheets.
   danger,
 }
 
-/// MORI's button (`docs/DESIGN.md` §3.2, §8).
+/// Height of a [MoriButton]: the v2 control sizes, 32 and 40.
+enum MoriButtonSize {
+  small(32),
+  regular(40);
+
+  const MoriButtonSize(this.height);
+
+  final double height;
+}
+
+/// MORI's button (`docs/DESIGN.md` §3.2, §8; Visual language v2).
 ///
 /// Every state in §8 is represented: default, hover, active, focus-visible,
 /// selected, disabled, loading and error. Pointer hover only changes the fill;
 /// the focus ring is keyboard-only, as §8 requires.
 ///
-/// The button owns its [FocusNode] through [FocusableActionDetector], so Enter
-/// and Space activate it and Tab reaches it in visual order.
+/// The button owns its [FocusNode] through [FocusableActionDetector] unless the
+/// caller supplies one, so Enter and Space activate it and Tab reaches it in
+/// visual order.
 class MoriButton extends StatefulWidget {
   const MoriButton({
     super.key,
@@ -34,6 +53,8 @@ class MoriButton extends StatefulWidget {
     required this.onPressed,
     this.icon,
     this.tone = MoriButtonTone.secondary,
+    this.size = MoriButtonSize.regular,
+    this.focusNode,
     this.isSelected = false,
     this.isLoading = false,
     this.isError = false,
@@ -47,6 +68,8 @@ class MoriButton extends StatefulWidget {
 
   final IconData? icon;
   final MoriButtonTone tone;
+  final MoriButtonSize size;
+  final FocusNode? focusNode;
   final bool isSelected;
   final bool isLoading;
   final bool isError;
@@ -75,42 +98,46 @@ class _MoriButtonState extends State<MoriButton> {
     final theme = Theme.of(context);
     final colors = theme.mori;
     final palette = _palette(colors);
+    final small = widget.size == MoriButtonSize.small;
+    final radius = small ? MoriRadii.control : MoriRadii.md;
 
     final content = AnimatedContainer(
       duration: MoriMotion.control,
       curve: MoriMotion.standard,
-      constraints: const BoxConstraints(minHeight: 40, minWidth: 64),
-      padding: const EdgeInsets.symmetric(
-        horizontal: MoriSpacing.md,
-        vertical: MoriSpacing.xs,
+      constraints: BoxConstraints(minHeight: widget.size.height, minWidth: 64),
+      padding: EdgeInsets.symmetric(
+        horizontal: small ? MoriSpacing.sm : MoriSpacing.md,
       ),
-      decoration: BoxDecoration(
+      alignment: Alignment.center,
+      decoration: MoriShape.decoration(
         color: palette.background,
-        borderRadius: MoriRadii.mdAll,
-        border: Border.all(color: palette.border),
+        radius: radius,
+        side: palette.borderSide,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           if (widget.isLoading)
             SizedBox(
-              width: 16,
-              height: 16,
+              width: small ? 14 : 16,
+              height: small ? 14 : 16,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 color: palette.foreground,
               ),
             )
           else if (widget.icon != null)
-            Icon(widget.icon, size: 18, color: palette.foreground),
+            Icon(widget.icon, size: small ? 16 : 18, color: palette.foreground),
           if (widget.isLoading || widget.icon != null)
             const SizedBox(width: MoriSpacing.xs),
           Text(
             widget.label,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: palette.foreground,
-              fontWeight: FontWeight.w500,
-            ),
+            style:
+                (small ? theme.textTheme.bodySmall : theme.textTheme.bodyMedium)
+                    ?.copyWith(
+                      color: palette.foreground,
+                      fontWeight: FontWeight.w500,
+                    ),
           ),
         ],
       ),
@@ -118,12 +145,13 @@ class _MoriButtonState extends State<MoriButton> {
 
     return MoriFocusRing(
       visible: _focusVisible,
-      borderRadius: MoriRadii.mdAll,
+      borderRadius: BorderRadius.all(Radius.circular(radius)),
       child: Semantics(
         button: true,
         enabled: _enabled,
         label: widget.label,
         child: FocusableActionDetector(
+          focusNode: widget.focusNode,
           enabled: _enabled,
           autofocus: widget.autofocus,
           onShowFocusHighlight: (value) =>
@@ -174,7 +202,7 @@ class _MoriButtonState extends State<MoriButton> {
       return _ButtonPalette(
         background: colors.surfaceSunken,
         foreground: colors.onSurfaceSubtle,
-        border: colors.border,
+        borderSide: BorderSide(color: colors.border),
       );
     }
 
@@ -182,7 +210,7 @@ class _MoriButtonState extends State<MoriButton> {
       return _ButtonPalette(
         background: _hovered ? colors.surfaceHover : colors.surfaceRaised,
         foreground: colors.danger,
-        border: colors.danger,
+        borderSide: BorderSide(color: colors.danger),
       );
     }
 
@@ -197,7 +225,19 @@ class _MoriButtonState extends State<MoriButton> {
                   colors.accent,
                 ),
           foreground: colors.onAccent,
-          border: colors.accent,
+          borderSide: BorderSide(color: colors.accent),
+        );
+      case MoriButtonTone.destructive:
+        final overlay = _pressed ? 0.16 : (_hovered ? 0.08 : 0.0);
+        return _ButtonPalette(
+          background: overlay == 0
+              ? colors.danger
+              : Color.alphaBlend(
+                  colors.onDanger.withValues(alpha: overlay),
+                  colors.danger,
+                ),
+          foreground: colors.onDanger,
+          borderSide: BorderSide(color: colors.danger),
         );
       case MoriButtonTone.danger:
         return _ButtonPalette(
@@ -205,7 +245,19 @@ class _MoriButtonState extends State<MoriButton> {
               ? colors.surfaceSelected
               : (_hovered ? colors.surfaceHover : colors.surfaceRaised),
           foreground: colors.danger,
-          border: _hovered || _pressed ? colors.danger : colors.borderStrong,
+          borderSide: BorderSide(
+            color: _hovered || _pressed ? colors.danger : colors.borderStrong,
+          ),
+        );
+      case MoriButtonTone.ghost:
+        return _ButtonPalette(
+          background: _pressed || widget.isSelected
+              ? colors.surfaceSelected
+              : (_hovered ? colors.surfaceHover : Colors.transparent),
+          foreground: _hovered || _pressed || widget.isSelected
+              ? colors.onSurface
+              : colors.onSurfaceMuted,
+          borderSide: BorderSide.none,
         );
       case MoriButtonTone.secondary:
         return _ButtonPalette(
@@ -213,9 +265,11 @@ class _MoriButtonState extends State<MoriButton> {
               ? colors.surfaceSelected
               : (_hovered ? colors.surfaceHover : colors.surfaceRaised),
           foreground: colors.onSurface,
-          border: _hovered || _pressed || widget.isSelected
-              ? colors.borderStrong
-              : colors.border,
+          borderSide: BorderSide(
+            color: _hovered || _pressed || widget.isSelected
+                ? colors.borderStrong
+                : colors.border,
+          ),
         );
     }
   }
@@ -225,10 +279,10 @@ class _ButtonPalette {
   const _ButtonPalette({
     required this.background,
     required this.foreground,
-    required this.border,
+    required this.borderSide,
   });
 
   final Color background;
   final Color foreground;
-  final Color border;
+  final BorderSide borderSide;
 }

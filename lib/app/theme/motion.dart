@@ -18,6 +18,10 @@ abstract final class MoriMotion {
   static const Duration toastIn = Duration(milliseconds: 200);
   static const Duration toastOut = Duration(milliseconds: 160);
 
+  /// Sheet enter (v2): fade + 8px slide, at most 200ms; zero under reduced motion.
+  static const Duration sheetIn = Duration(milliseconds: 200);
+  static const Duration sheetOut = Duration(milliseconds: 160);
+
   // ── Curves ───────────────────────────────────────────────────────────────
   /// Default for state changes and panels.
   static const Curve standard = Cubic(0.32, 0.72, 0, 1);

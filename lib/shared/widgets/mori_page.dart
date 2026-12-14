@@ -1,8 +1,93 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/mori_colors.dart';
+import '../../app/theme/mori_shape.dart';
 import '../../app/theme/radii.dart';
 import '../../app/theme/spacing.dart';
+import '../../app/theme/typography.dart';
+
+/// The one page header for every screen (Visual language v2).
+///
+/// Title left edge = page content left edge = [MoriSpacing.pageSide], minimum
+/// height [MoriSpacing.pageHeaderHeight], title in the `pageTitle` style.
+/// [trailing] is right-aligned for search/sort/actions. Screens must not pad
+/// or offset this widget themselves — identical headers are the contract the
+/// alignment test measures.
+class MoriPageHeader extends StatelessWidget {
+  const MoriPageHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).mori;
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        MoriSpacing.pageSide,
+        MoriSpacing.contentVertical,
+        MoriSpacing.pageSide,
+        MoriSpacing.sectionGap,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: MoriSpacing.pageHeaderHeight,
+        ),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(title, style: MoriType.pageTitle(colors.onSurface)),
+                  if (subtitle != null) ...<Widget>[
+                    const SizedBox(height: MoriSpacing.xxs),
+                    Text(
+                      subtitle!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceMuted,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (trailing != null) ...<Widget>[
+              const SizedBox(width: MoriSpacing.md),
+              trailing!,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// An all-caps section label ("CONTINUE READING") in the v2 section style.
+class MoriSectionLabel extends StatelessWidget {
+  const MoriSectionLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).mori;
+    return Text(
+      text.toUpperCase(),
+      style: MoriType.sectionLabel(colors.onSurfaceMuted),
+    );
+  }
+}
 
 /// Standard page layout: a header, then the body.
 ///
@@ -25,42 +110,15 @@ class MoriPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.mori;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            MoriSpacing.contentHorizontal,
-            MoriSpacing.contentVertical,
-            MoriSpacing.contentHorizontal,
-            MoriSpacing.xl,
-          ),
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(title, style: theme.textTheme.headlineMedium),
-                    if (subtitle != null) ...<Widget>[
-                      const SizedBox(height: MoriSpacing.xxs),
-                      Text(
-                        subtitle!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceMuted,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (actions.isNotEmpty) ...<Widget>[
-                const SizedBox(width: MoriSpacing.md),
-                Row(
+        MoriPageHeader(
+          title: title,
+          subtitle: subtitle,
+          trailing: actions.isEmpty
+              ? null
+              : Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     for (final (index, action) in actions.indexed) ...<Widget>[
@@ -69,9 +127,6 @@ class MoriPage extends StatelessWidget {
                     ],
                   ],
                 ),
-              ],
-            ],
-          ),
         ),
         Expanded(child: child),
       ],
@@ -79,10 +134,12 @@ class MoriPage extends StatelessWidget {
   }
 }
 
-/// The `empty` state from `docs/DESIGN.md` §8.
+/// The `empty` state from `docs/DESIGN.md` §8, restyled for Visual language v2.
 ///
-/// Deliberately centred rather than top-aligned: an empty collection surface has one job,
-/// which is to explain itself and offer the next step.
+/// A continuous-corner icon tile, body copy with normal tracking (no positive
+/// letter-spacing), and any action supplied by the caller as a `MoriButton`.
+/// Deliberately centred rather than top-aligned: an empty collection surface
+/// has one job, which is to explain itself and offer the next step.
 class MoriEmptyState extends StatelessWidget {
   const MoriEmptyState({
     super.key,
@@ -110,15 +167,17 @@ class MoriEmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
+              DecoratedBox(
+                decoration: MoriShape.decoration(
                   color: colors.accentSubtle,
-                  borderRadius: MoriRadii.xlAll,
-                  border: Border.all(color: colors.border),
+                  radius: MoriRadii.xl,
+                  side: BorderSide(color: colors.border),
                 ),
-                child: Icon(icon, size: 26, color: colors.accent),
+                child: SizedBox(
+                  width: 56,
+                  height: 56,
+                  child: Icon(icon, size: 26, color: colors.accent),
+                ),
               ),
               const SizedBox(height: MoriSpacing.lg),
               Text(
@@ -132,6 +191,7 @@ class MoriEmptyState extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceMuted,
+                  letterSpacing: 0,
                 ),
               ),
               if (action != null) ...<Widget>[

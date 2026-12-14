@@ -81,8 +81,8 @@ void main() {
 
     // They are disabled under `flutter test` because there is no native window, but
     // they must still exist — a missing caption button would be an unclosable window.
-    expect(find.byTooltip('Minimize'), findsOneWidget);
-    expect(find.byTooltip('Maximize'), findsOneWidget);
+    expect(find.byTooltip('Minimise'), findsOneWidget);
+    expect(find.byTooltip('Maximise'), findsOneWidget);
     expect(find.byTooltip('Close'), findsOneWidget);
   });
 
@@ -118,7 +118,7 @@ void main() {
 
     await _pressControl(tester, LogicalKeyboardKey.comma);
 
-    expect(find.text('Settings are not built yet'), findsOneWidget);
+    expect(find.text('Settings are coming soon'), findsOneWidget);
   });
 
   testWidgets('a narrow window force-collapses the sidebar', (tester) async {
@@ -143,6 +143,6 @@ void main() {
     await tester.tap(find.text(MoriDestination.history.label));
     await tester.pumpAndSettle();
 
-    expect(find.text('No reading history yet'), findsOneWidget);
+    expect(find.text('History is coming soon'), findsOneWidget);
   });
 }

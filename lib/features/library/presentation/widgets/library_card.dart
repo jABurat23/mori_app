@@ -2,12 +2,16 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/theme/mori_colors.dart';
+import '../../../../app/theme/mori_shape.dart';
 import '../../../../app/theme/motion.dart';
+import '../../../../app/theme/radii.dart';
+import '../../../../app/theme/spacing.dart';
 import '../../../../core/l10n/mori_strings.dart';
 import '../../../../domain/enums/library_status.dart';
 import '../../../../domain/read_models/continue_entry.dart';
 import '../../../../domain/read_models/library_card_stats.dart';
 import '../../../../domain/read_models/library_item.dart';
+import '../../../../shared/icons/mori_icons.dart';
 import '../../../../shared/widgets/mori_focus_ring.dart';
 import 'library_cover.dart';
 
@@ -71,6 +75,16 @@ class _LibraryCardState extends State<LibraryCard> {
         readChapters: 0,
       );
 
+  /// v2 menu items: 32px high (inside the 30–34 band) on the menu radius.
+  ButtonStyle get _menuItemStyle => ButtonStyle(
+    minimumSize: const WidgetStatePropertyAll(Size(176, 32)),
+    shape: WidgetStatePropertyAll(MoriShape.menu()),
+    padding: const WidgetStatePropertyAll(
+      EdgeInsets.symmetric(horizontal: MoriSpacing.sm),
+    ),
+    textStyle: WidgetStatePropertyAll(Theme.of(context).textTheme.bodySmall),
+  );
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).mori;
@@ -95,10 +109,21 @@ class _LibraryCardState extends State<LibraryCard> {
             child: MenuAnchor(
               controller: _menuController,
               childFocusNode: _focusNode,
+              style: MenuStyle(
+                shape: WidgetStatePropertyAll(
+                  MoriShape.menu(side: BorderSide(color: colors.border)),
+                ),
+                elevation: const WidgetStatePropertyAll(8),
+                backgroundColor: WidgetStatePropertyAll(colors.surfaceRaised),
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.all(MoriSpacing.xxs),
+                ),
+              ),
               builder: (context, controller, child) =>
                   child ?? const SizedBox.shrink(),
               menuChildren: <Widget>[
                 MenuItemButton(
+                  style: _menuItemStyle,
                   onPressed:
                       stats.unreadChapters > 0 || widget.continueEntry != null
                       ? () => widget.onMenuAction(
@@ -110,10 +135,12 @@ class _LibraryCardState extends State<LibraryCard> {
                   child: Text(MoriStrings.continueReadingAction),
                 ),
                 SubmenuButton(
+                  style: _menuItemStyle,
                   menuChildren: <Widget>[
                     for (final status in LibraryStatus.values)
                       if (status != item.entry.status)
                         MenuItemButton(
+                          style: _menuItemStyle,
                           onPressed: () => widget.onMenuAction(
                             context,
                             item,
@@ -126,6 +153,7 @@ class _LibraryCardState extends State<LibraryCard> {
                   child: Text(MoriStrings.moveToShelf),
                 ),
                 MenuItemButton(
+                  style: _menuItemStyle,
                   onPressed: () => widget.onMenuAction(
                     context,
                     item,
@@ -138,6 +166,7 @@ class _LibraryCardState extends State<LibraryCard> {
                   ),
                 ),
                 MenuItemButton(
+                  style: _menuItemStyle,
                   onPressed: () => widget.onMenuAction(
                     context,
                     item,
@@ -147,6 +176,7 @@ class _LibraryCardState extends State<LibraryCard> {
                 ),
                 const Divider(height: 1),
                 MenuItemButton(
+                  style: _menuItemStyle,
                   onPressed: () => widget.onMenuAction(
                     context,
                     item,
@@ -183,7 +213,11 @@ class _LibraryCardState extends State<LibraryCard> {
                   padding: const EdgeInsets.only(top: 4),
                   child: MoriFocusRing(
                     visible: _focusVisible,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: MoriRadii.coverAll,
+                    // 0.8.1: cover (and title) visual left edge stays on the
+                    // page gutter — compensate the ring reserve (4) plus the
+                    // hover container's horizontal padding (3) below.
+                    shiftLeft: MoriFocusRing.padding + 3,
                     child: AnimatedContainer(
                       duration: _pressed ? MoriMotion.press : MoriMotion.hover,
                       curve: Curves.easeOut,
@@ -191,11 +225,13 @@ class _LibraryCardState extends State<LibraryCard> {
                         horizontal: 3,
                         vertical: 4,
                       ),
-                      decoration: BoxDecoration(
+                      decoration: MoriShape.decoration(
                         color: _pressed
                             ? colors.surfaceSelected
-                            : (_hovered ? colors.surfaceHover : null),
-                        borderRadius: BorderRadius.circular(8),
+                            : (_hovered
+                                  ? colors.surfaceHover
+                                  : Colors.transparent),
+                        radius: MoriRadii.cover,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -205,7 +241,7 @@ class _LibraryCardState extends State<LibraryCard> {
                             child: _CoverWithBadges(
                               item: item,
                               stats: stats,
-                              radius: 8,
+                              radius: MoriRadii.cover,
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -277,8 +313,12 @@ class _CoverWithBadges extends StatelessWidget {
     final showPill = unread > 0;
     final pillLabel = unread > 99 ? '99+' : '$unread';
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
+    return Material(
+      shape: MoriShape.cover(side: BorderSide(color: colors.border)),
+      elevation: 2,
+      shadowColor: colors.shadow.withValues(alpha: 0.16),
+      color: colors.surfaceSunken,
+      clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
           Positioned.fill(
@@ -286,6 +326,7 @@ class _CoverWithBadges extends StatelessWidget {
               title: item.manga.title,
               coverPath: item.manga.coverPath,
               coverColor: item.manga.coverColor,
+              radius: radius,
             ),
           ),
           if (item.entry.isFavorite)
@@ -293,7 +334,7 @@ class _CoverWithBadges extends StatelessWidget {
               left: 8,
               top: 8,
               child: Icon(
-                Icons.star,
+                MoriIcons.starFill,
                 size: 14,
                 color: colors.accent,
                 semanticLabel: 'Favourite',
@@ -307,9 +348,9 @@ class _CoverWithBadges extends StatelessWidget {
                 height: 22,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
+                decoration: MoriShape.decoration(
                   color: colors.accent,
-                  borderRadius: BorderRadius.circular(11),
+                  radius: MoriRadii.pill,
                 ),
                 child: Text(
                   pillLabel,

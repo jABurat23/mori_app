@@ -15,8 +15,9 @@ abstract final class MoriPalette {
   /// Decorative only — 4.29:1 on [paper]. Never text.
   static const sage = Color(0xFF68745C);
 
-  /// Text-safe partner of [sage]. 4.73:1 on [paper].
-  static const sageInk = Color(0xFF606C55);
+  /// Text-safe partner of [sage]. 5.66:1 on [paper], 4.95:1 on [linen] — darkened
+  /// from `#606C55` in v0.8.0 so muted/accent text also passes AA on sunken fills.
+  static const sageInk = Color(0xFF56614C);
 
   /// Decorative only — 2.97:1 on [paper]. Never text.
   static const terracotta = Color(0xFFB77D62);
@@ -31,7 +32,9 @@ abstract final class MoriPalette {
   static const lightSurfaceHover = Color(0xFFEDE7DB);
   static const lightSurfaceSelected = Color(0xFFE2DCCD);
   static const lightBorder = Color(0xFFD8CFBF);
-  static const lightOnSurfaceSubtle = Color(0xFF8A8272);
+  // Darkened from `#8A8272` in v0.8.0: 3.29:1 on paper was not text-safe for
+  // hints/captions. `#686256` measures 5.24:1 on paper and 4.58:1 on linen.
+  static const lightOnSurfaceSubtle = Color(0xFF686256);
   static const lightAccentSubtle = Color(0xFFDCE1D2);
   static const lightFocusRing = Color(0xFF3D6B4F);
 
@@ -48,4 +51,11 @@ abstract final class MoriPalette {
   static const darkSurfaceSelected = Color(0xFF3C4238);
   static const darkBorderStrong = Color(0xFF565C50);
   static const darkDanger = Color(0xFFD08F74);
+
+  // ── Elevation helpers ────────────────────────────────────────────────────
+  /// Shadow ink for light shelves (always used with an alpha).
+  static const lightShadow = Color(0xFF343A32);
+
+  /// Shadow ink for dark shelves: a deeper moss, never pure black.
+  static const darkShadow = Color(0xFF11130E);
 }

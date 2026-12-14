@@ -35,6 +35,100 @@ MORI's own warm palette and Geist typography.
 
 ---
 
+## Visual language v2 (0.8.0)
+
+A macOS-inspired *restyle* of the existing screens — structure and interaction
+grammar borrowed, identity kept. Presentation and copy only: no behaviour
+changes, no new packages, and the moss-green palette, warm neutrals, Geist
+type and Phosphor icons are unchanged. Where this section and an earlier
+section disagree, this section wins from 0.8.0 on.
+
+**Principles.** Calmer density; large bold page titles; segmented controls
+instead of tab rows; squircle (superellipse) corners everywhere; soft layered
+elevation; sheets instead of centred dialogs; quiet icons. Windows conventions
+stay Windows: window controls top-right, `Ctrl` shortcuts, right-click menus.
+(0.8.1: the sidebar and top strip are opaque — see the shell bullet below.)
+
+**Tokens.**
+
+| Group | Token | Value |
+|---|---|---|
+| Radius | `control` / `card` / `cover` / `sheet` / `menu` / `pill` | 8 / 14 / 11 / 16 / 10 / full |
+| Elevation | `e0` / `e1` / `e2` / `sheet` | none / layered soft / stronger soft / card shadow + deepest layer |
+| Spacing | `pageSide` / `pageHeaderHeight` / `sectionGap` | 28 / 52 (minimum) / 20 |
+| Type | `pageTitle` | 26 / 700, tracking −0.02em |
+| Type | `sectionLabel` | 11 / 600 uppercase, tracking +0.08em |
+| Type | `body` / `caption` | 13–14 / 400 normal tracking; caption floor stays 12 |
+
+Positive letter-spacing survives in exactly two places: the MORI wordmark and
+`sectionLabel`. Body and caption text carry normal (zero) tracking. In dark
+theme elevation is a 1px top highlight plus a token border instead of a heavy
+shadow. `MoriShape` is a real continuous-corner shape: it wraps Flutter's
+built-in `RoundedSuperellipseBorder`, so covers, cards, buttons, fields and
+sheets all clip and stroke on the superellipse, including the focus ring.
+
+**Components** (each implements the eight states of §8, is keyboard reachable,
+and carries tooltips/semantics where it is icon-bearing):
+
+- `MoriPageHeader` / `MoriPage` — the one header: title left edge = content
+  left edge (`pageSide`) on every screen, search/sort/actions trailing right.
+- `MoriSegmentedControl<T>` — pill track, raised selected thumb, one tab stop
+  for the whole control; ←/→ move selection (skipping disabled, wrapping),
+  Home/End jump; radio-group semantics with optional counts.
+- `MoriSearchField` — 32 high, filled sunken tint, no border, magnifier,
+  clear button while non-empty, Esc clears, `Ctrl+F` owned by the screen.
+- `showMoriSheet<T>` — centred near the top, 400–460 wide, radius 16, scrim;
+  focus trapped inside, restored on close, Esc when dismissible, result
+  returned to the caller; fade + 8px slide ≤200ms, no animation at all under
+  reduced motion. Confirmations and the Sources dialog are sheets now.
+- `MoriButton` — tones `primary` / `secondary` / `ghost` / `destructive`
+  (plus the legacy outline `danger`), sizes 32 and 40, loading state.
+- `MoriSurface` / `MoriCard`, restyled `MoriEmptyState`, and the shell:
+  sidebar runs from the top of the window with the wordmark inside it; the
+  window controls overlay a 40px strip at the top right of the content.
+  Since 0.8.1 the strip, the sidebar and the page background are the **same
+  opaque `surface` token in both themes** — translucency over Mica showed a
+  cool-grey seam against the warm page in the light theme. Mica capability
+  is still detected at startup in `bootstrap()`, but it no longer changes
+  any Flutter colour in this version.
+- Page gutter (0.8.1): the painted left edge of the page title, section
+  labels, the first Continue card surface, the segmented track and the
+  first cover all sit on the same 28px gutter. `MoriFocusRing` keeps its
+  reserved 4px padding (keyboard focus never shifts layout and the ring is
+  never removed); flush-left surfaces compensate visually with
+  `MoriFocusRing.shiftLeft`, so a focused ring may extend into the gutter.
+- Continue Reading row (0.8.1): when the row overflows, a ~32px fade to the
+  page colour hints at more content on the right (absent when the row
+  fits); the mouse wheel scrolls the row sideways, and keyboard focus
+  scrolls the focused card fully into view.
+
+**Windows vs macOS.**
+
+| Borrowed from macOS | Kept Windows/MORI |
+|---|---|
+| Calm spacing, big bold titles, segmented controls | Moss-green accent, warm paper neutrals |
+| Superellipse corners, soft layered shadows | Windows caption buttons (minimise/maximise/restore/close), never traffic lights |
+| Sheets over dialogs | Controls top-right, `Ctrl` shortcuts, right-click menus |
+| Quiet glyphs, restrained motion | Geist/Geist Mono type, Phosphor icons |
+
+A blue accent, SF Pro, SF Symbols and any Apple branding/colours are
+deliberately absent. Both themes keep WCAG AA: every text pair ≥4.5:1 and the
+focus-ring boundary ≥3:1, locked by `contrast_test.dart`; the sidebar force-
+collapse below 1200px and the 1100px/150% fit are unchanged. Debug builds may
+pin the starting theme with `--dart-define=MORI_THEME=light|dark|system`, and
+choose caption-glyph rendering with
+`--dart-define=MORI_DEBUG_CAPTION=painted|none|segoe` (0.8.1; `painted` is the
+default and release builds always paint).
+
+**Fonts and icons.** Geist and Geist Mono are bundled under `assets/fonts/`
+from the official Vercel release v1.10.0 under the SIL Open Font License 1.1
+(`OFL.txt` ships beside them; Windows fallback is Segoe UI / Cascadia Mono).
+Full provenance — archive URL, release, retrieval date and per-file SHA-256 —
+is recorded in `assets/fonts/README.md` (0.8.1). Icons remain the vendored
+Phosphor set (MIT) — no SF Symbols.
+
+---
+
 ## 2. Colour
 
 Every neutral is warm. There is exactly **one** accent hue (sage/terracotta family);
@@ -112,8 +206,9 @@ Ratios below are computed, not estimated. **Do not ship a text colour under 4.5:
 This is the single largest contributor to the "crafted" feel and Flutter's
 `BorderRadius` does not do it.
 
-- Implement via a `MoriShape` `ShapeBorder` producing a superellipse path
-  (packages: `smooth_corner` or `continuous_rectangle_border`; vendor if needed).
+- Implemented by `MoriShape`, a `ShapeBorder` wrapping Flutter's built-in
+  `RoundedSuperellipseBorder` (the pinned SDK provides it, so nothing is
+  vendored).
 - Never use raw `BorderRadius.circular()` in feature code. Use `MoriShape.r(n)`.
 
 ### 3.2 Radius scale
@@ -141,10 +236,10 @@ Numbers outside this set are a bug.
 |---|---|
 | Design target | 1440 × 900 |
 | Minimum | 1100 × 680 |
-| Title bar | 40px (Windows caption buttons, right-aligned) |
+| Title bar | 40px strip overlaid at the top right of the content (wordmark inside the sidebar; solid `surface` when Mica is unavailable) |
 | Sidebar expanded | 240px |
 | Sidebar collapsed | 68px |
-| Content padding | 32px horizontal / 28px vertical |
+| Content padding | 28px horizontal (`pageSide`) / 28px vertical |
 | Grid gap | 20px |
 
 **Minimum size is logical pixels**, so enforce it in `window_manager` and re-verify at
@@ -157,17 +252,18 @@ cannot hold a 240px sidebar plus content: the sidebar force-collapses below
 ## 4. Typography
 
 Families: **Geist Sans** (UI), **Geist Mono** (chapter numbers, page counters, IDs).
-Both SIL OFL 1.1 — bundle the files, do not fetch from a CDN at runtime.
+Both SIL OFL 1.1 and bundled under `assets/fonts/` since 0.8.0 — never fetched
+from a CDN at runtime. The Windows fallback stack is Segoe UI / Cascadia Mono.
 
 | Role | Size | Weight | Line height | Letter spacing |
 |---|---|---|---|---|
 | Display | 32 | 600 | 38 | −0.4 |
-| Page title | 26 | 600 | 32 | −0.3 |
+| Page title | 26 | 700 | 32 | −0.52 (−0.02em, v2) |
 | Section title | 18 | 600 | 24 | −0.2 |
 | Card title | 15 | 550 | 20 | −0.1 |
 | Body | 14 | 400 | 21 | 0 |
 | Secondary | 13 | 400 | 19 | 0 |
-| Caption | **12** | 500 | 16 | +0.1 |
+| Caption | **12** | 500 | 16 | 0 (normal tracking since v2) |
 | Mono meta | 12 | 500 | 16 | 0 |
 | Reader overlay | 13 | 500 | 18 | 0 |
 
