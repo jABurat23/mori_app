@@ -11,6 +11,7 @@ import '../../../app/theme/radii.dart';
 import '../../../app/theme/spacing.dart';
 import '../../../core/l10n/mori_strings.dart';
 import '../../../core/logging/app_logger.dart';
+import '../../../data/local/local_library_service.dart';
 import '../../../data/sources/local/local_scan_result.dart';
 import '../../../domain/enums/library_status.dart';
 import '../../../domain/exceptions/library_entry_exists_exception.dart';
@@ -123,39 +124,53 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       return;
     }
 
-    // Single-flight per series: a second activation while the sheet is up or
-    // the import is running must not import twice.
-    if (_addingKeys.contains(series.key)) return;
+    final service = ref.read(localLibraryServiceProvider);
+    var duplicates = const <DuplicateHint>[];
+    try {
+      duplicates = await service.findPossibleDuplicates(series.key);
+    } catch (error, stackTrace) {
+      // The hint is advice, not a gate: a failed duplicate read must not stop
+      // the user from adding a series that is plainly on disk.
+      AppLogger.log.warning(
+        'Duplicate check failed for ${series.key}',
+        error,
+        stackTrace,
+      );
+    }
+    if (!mounted) return;
+
+    // The import runs inside the sheet (via `onConfirm`), so a generic
+    // failure can leave the sheet open for a retry instead of closing it
+    // before the outcome is known.
+    await showMoriSheet<LibraryStatus?>(
+      context,
+      (_) => AddSeriesSheet(
+        series: series,
+        duplicates: duplicates,
+        coverLoader: ref.read(browseCoverLoaderProvider),
+        onConfirm: (status) => _confirmAdd(service, series, status),
+      ),
+    );
+  }
+
+  /// Imports [series] on the chosen shelf. Returns whether the sheet may
+  /// close: `true` on success and on already-in-library (the grid badges the
+  /// series from `watchLinkedKeys` either way), `false` on any other failure
+  /// so the sheet stays open and usable.
+  ///
+  /// Single-flight per series: the key is claimed synchronously before the
+  /// first `await`, so a second tap on Add while the import is running sees
+  /// the claim and does not import twice.
+  Future<bool> _confirmAdd(
+    LocalLibraryService service,
+    LocalSeriesScan series,
+    LibraryStatus status,
+  ) async {
+    if (_addingKeys.contains(series.key)) return false;
     _addingKeys.add(series.key);
     try {
-      final service = ref.read(localLibraryServiceProvider);
-      var duplicates = const <DuplicateHint>[];
-      try {
-        duplicates = await service.findPossibleDuplicates(series.key);
-      } catch (error, stackTrace) {
-        // The hint is advice, not a gate: a failed duplicate read must not stop
-        // the user from adding a series that is plainly on disk.
-        AppLogger.log.warning(
-          'Duplicate check failed for ${series.key}',
-          error,
-          stackTrace,
-        );
-      }
-      if (!mounted) return;
-
-      final status = await showMoriSheet<LibraryStatus?>(
-        context,
-        (_) => AddSeriesSheet(
-          series: series,
-          duplicates: duplicates,
-          coverLoader: ref.read(browseCoverLoaderProvider),
-        ),
-      );
-      if (status == null || !mounted) return;
-
-      try {
-        await service.addSeries(series.key, status: status);
-        if (!mounted) return;
+      await service.addSeries(series.key, status: status);
+      if (mounted) {
         _snack(
           MoriStrings.browseAdded
               .replaceAll('{title}', series.details.title)
@@ -167,18 +182,19 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
             },
           ),
         );
-      } on LibraryEntryExistsException {
-        if (!mounted) return;
-        _snack(MoriStrings.browseAlreadyInLibrary);
-      } catch (error, stackTrace) {
-        AppLogger.log.severe(
-          'Adding ${series.key} to the library failed',
-          error,
-          stackTrace,
-        );
-        if (!mounted) return;
-        _snack(MoriStrings.browseAddFailed);
       }
+      return true;
+    } on LibraryEntryExistsException {
+      if (mounted) _snack(MoriStrings.browseAlreadyInLibrary);
+      return true;
+    } catch (error, stackTrace) {
+      AppLogger.log.severe(
+        'Adding ${series.key} to the library failed',
+        error,
+        stackTrace,
+      );
+      if (mounted) _snack(MoriStrings.browseAddFailed);
+      return false;
     } finally {
       _addingKeys.remove(series.key);
     }

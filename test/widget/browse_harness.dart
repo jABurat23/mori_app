@@ -1,16 +1,29 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mori/app/providers/data_providers.dart';
 import 'package:mori/app/theme/app_theme.dart';
+import 'package:mori/core/database/connection.dart';
+import 'package:mori/data/local/local_library_service.dart';
 import 'package:mori/data/local/series_cover_loader.dart';
 import 'package:mori/data/sources/local/local_scan_result.dart';
+import 'package:mori/data/sources/local/local_source.dart';
+import 'package:mori/domain/enums/library_status.dart';
+import 'package:mori/domain/read_models/add_series_result.dart';
+import 'package:mori/domain/read_models/duplicate_hint.dart';
+import 'package:mori/domain/repositories/settings_repository.dart';
 import 'package:mori/domain/sources/folder_picker.dart';
 import 'package:mori/domain/sources/remote_chapter.dart';
 import 'package:mori/domain/sources/series_details.dart';
 import 'package:mori/features/browse/application/browse_providers.dart';
 import 'package:mori/features/browse/presentation/browse_screen.dart';
+
+import '../support/repository_support.dart';
+import 'library_harness.dart';
 
 /// One scanned series with [chapters] real chapter entries, for Browse tests.
 LocalSeriesScan browseSeries(String key, {String? title, int chapters = 2}) {
@@ -123,6 +136,77 @@ class FakeFolderPicker implements FolderPicker {
   }
 }
 
+/// An in-memory [SettingsRepository] for fakes that need one to exist.
+class FakeSettingsRepository implements SettingsRepository {
+  final Map<String, String> values = <String, String>{};
+
+  @override
+  Future<String?> get(String key) async => values[key];
+
+  @override
+  Future<void> set(String key, String value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> remove(String key) async {
+    values.remove(key);
+  }
+
+  @override
+  Stream<String?> watch(String key) => Stream<String?>.value(values[key]);
+}
+
+/// A recording [LocalLibraryService] for the Browse add-flow tests.
+///
+/// Only the two calls the screen makes are overridden; the rest of the
+/// service is never reached because the controller is faked too. [addGate]
+/// holds an import open so a test can tap Add a second time mid-flight;
+/// [addError] makes the import fail (after the gate) with the given error.
+class FakeLocalLibraryService extends LocalLibraryService {
+  FakeLocalLibraryService()
+    : super(
+        source: LocalSource(settingsRepository: _settings),
+        library: FakeLibraryRepository(),
+        chapters: FakeChapterRepository(),
+        settings: _settings,
+        sources: FakeSourceRepository(),
+        paths: DataPaths(Directory.systemTemp),
+        clock: FixedClock(DateTime.utc(2026, 12, 7, 9, 30)),
+        ids: SequentialIdGenerator(prefix: 'fake-service'),
+      );
+
+  static final FakeSettingsRepository _settings = FakeSettingsRepository();
+
+  List<DuplicateHint> duplicatesResult = const <DuplicateHint>[];
+  Object? duplicatesError;
+
+  final List<({String key, LibraryStatus status})> addCalls =
+      <({String key, LibraryStatus status})>[];
+  Completer<void>? addGate;
+  Object? addError;
+
+  @override
+  Future<List<DuplicateHint>> findPossibleDuplicates(String seriesKey) async {
+    final error = duplicatesError;
+    if (error != null) throw error;
+    return duplicatesResult;
+  }
+
+  @override
+  Future<AddSeriesResult> addSeries(
+    String seriesKey, {
+    LibraryStatus status = LibraryStatus.planToRead,
+  }) async {
+    addCalls.add((key: seriesKey, status: status));
+    final gate = addGate;
+    if (gate != null) await gate.future;
+    final error = addError;
+    if (error != null) throw error;
+    return AddSeriesResult(mangaId: 'manga-$seriesKey');
+  }
+}
+
 /// Pumps [BrowseScreen] with fixed data and a replaceable controller.
 class BrowseHarness {
   BrowseHarness({
@@ -134,6 +218,8 @@ class BrowseHarness {
     bool refreshing = false,
     Object? error,
     BrowseRefreshOutcome? refreshResult,
+    this.service,
+    this.linkedStream,
   }) : controller = FakeBrowseController(
          snapshot: BrowseSnapshot(
            result: browseScan(series, ignoredFiles: ignoredFiles),
@@ -150,6 +236,13 @@ class BrowseHarness {
   final String? folder;
   final Set<String> linked;
 
+  /// When given, [FakeLocalLibraryService] backs the add flow.
+  final FakeLocalLibraryService? service;
+
+  /// When given, replaces the fixed linked-keys set so a test can emit the
+  /// badge update a real `watchLinkedKeys` stream would produce after an add.
+  final Stream<Set<String>>? linkedStream;
+
   /// Pumps the screen at 1440x900 (or [size]).
   ///
   /// The pending frame is deliberate: the first pump builds the tree, the
@@ -159,6 +252,7 @@ class BrowseHarness {
     Size size = const Size(1440, 900),
     double textScale = 1,
     Brightness brightness = Brightness.light,
+    GoRouter? router,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -172,27 +266,39 @@ class BrowseHarness {
       tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
     );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          browseFolderPathProvider.overrideWith(
-            (ref) => Stream<String?>.value(folder),
-          ),
-          browseControllerProvider.overrideWith(() => controller),
-          browseLinkedKeysProvider.overrideWith(
-            (ref) => Stream<Set<String>>.value(linked),
-          ),
-          browseCoverLoaderProvider.overrideWithValue(
-            SeriesCoverLoader(reader: (_) async => null),
-          ),
-          browseFolderPickerProvider.overrideWithValue(picker),
-        ],
-        child: MaterialApp(
-          theme: MoriTheme.light(),
-          darkTheme: MoriTheme.dark(),
-          home: const Scaffold(body: BrowseScreen()),
-        ),
+    final overrides = [
+      browseFolderPathProvider.overrideWith(
+        (ref) => Stream<String?>.value(folder),
       ),
+      browseControllerProvider.overrideWith(() => controller),
+      browseLinkedKeysProvider.overrideWith(
+        (ref) => linkedStream ?? Stream<Set<String>>.value(linked),
+      ),
+      browseCoverLoaderProvider.overrideWithValue(
+        SeriesCoverLoader(reader: (_) async => null),
+      ),
+      browseFolderPickerProvider.overrideWithValue(picker),
+      if (service != null)
+        localLibraryServiceProvider.overrideWithValue(service!),
+    ];
+
+    final child = router != null
+        ? MaterialApp.router(
+            routerConfig: router,
+            theme: MoriTheme.light(),
+            darkTheme: MoriTheme.dark(),
+          )
+        : MaterialApp(
+            theme: MoriTheme.light(),
+            darkTheme: MoriTheme.dark(),
+            home: const Scaffold(body: BrowseScreen()),
+          );
+
+    // A fresh key per pump: reusing a ProviderScope across pumps in one
+    // test would keep the first pump's overrides instead of applying the
+    // new ones (the both-themes sweep pumps many states in one test).
+    await tester.pumpWidget(
+      ProviderScope(key: UniqueKey(), overrides: overrides, child: child),
     );
     await tester.pump();
     await tester.pump();

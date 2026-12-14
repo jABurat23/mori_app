@@ -18,23 +18,32 @@ import 'series_cover_image.dart';
 /// The add-to-library confirmation sheet.
 ///
 /// It returns the chosen [LibraryStatus] from `showMoriSheet` when the user
-/// confirms (Plan to read by default), or `null` on Cancel/Esc; the caller
-/// performs the import so the grid, the snackbar and the failure handling stay
-/// in one place. [duplicates] are read-only advice computed before the sheet
-/// opened: the warning explains that adding creates a separate entry rather
-/// than promising a merge MORI cannot do yet, and it moves initial focus to
-/// Cancel so a duplicate cannot be confirmed by an absent-minded Enter.
+/// confirms (Plan to read by default), or `null` on Cancel/Esc. When
+/// [onConfirm] is given, the caller performs the import *before* the sheet
+/// closes and reports whether it may close: success and already-in-library
+/// close it, a generic failure returns `false` so the sheet stays open and
+/// usable for a retry (`docs/prompts/0.9.0-browse.md` §3). Without
+/// [onConfirm] the sheet pops the chosen shelf immediately, which is what
+/// the sheet-level tests exercise. [duplicates] are read-only advice computed
+/// before the sheet opened: the warning explains that adding creates a
+/// separate entry rather than promising a merge MORI cannot do yet, and it
+/// moves initial focus to Cancel so a duplicate cannot be confirmed by an
+/// absent-minded Enter.
 class AddSeriesSheet extends StatefulWidget {
   const AddSeriesSheet({
     super.key,
     required this.series,
     required this.duplicates,
     required this.coverLoader,
+    this.onConfirm,
   });
 
   final LocalSeriesScan series;
   final List<DuplicateHint> duplicates;
   final SeriesCoverLoader coverLoader;
+
+  /// Runs the import for the chosen shelf; `true` closes the sheet.
+  final Future<bool> Function(LibraryStatus status)? onConfirm;
 
   @override
   State<AddSeriesSheet> createState() => _AddSeriesSheetState();
@@ -106,8 +115,13 @@ class _AddSeriesSheetState extends State<AddSeriesSheet> {
           ),
         ],
         const SizedBox(height: MoriSpacing.lg),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
+        // A Wrap, not a Row: at 150% text the two labels together can exceed
+        // the sheet width, and wrapping to a second right-aligned line beats
+        // overflowing (found by the both-themes sweep test).
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: MoriSpacing.xs,
+          runSpacing: MoriSpacing.xs,
           children: <Widget>[
             MoriButton(
               label: MoriStrings.cancel,
@@ -115,17 +129,30 @@ class _AddSeriesSheetState extends State<AddSeriesSheet> {
               autofocus: hasWarning,
               onPressed: () => Navigator.of(context).pop(),
             ),
-            const SizedBox(width: MoriSpacing.xs),
             MoriButton(
               label: MoriStrings.browseAddToLibrary,
               tone: MoriButtonTone.primary,
               autofocus: !hasWarning,
-              onPressed: () => Navigator.of(context).pop(_status),
+              onPressed: _confirm,
             ),
           ],
         ),
       ],
     );
+  }
+
+  /// Runs the caller's import, then closes only when it says the sheet may
+  /// close. A `false` result (generic failure, or a duplicate tap while an
+  /// import is already running) leaves the sheet exactly as it was.
+  Future<void> _confirm() async {
+    final confirm = widget.onConfirm;
+    if (confirm == null) {
+      Navigator.of(context).pop(_status);
+      return;
+    }
+    final shouldClose = await confirm(_status);
+    if (!mounted || !shouldClose) return;
+    Navigator.of(context).pop(_status);
   }
 
   /// The shelf picker: a menu button naming the shelf the series will land on.

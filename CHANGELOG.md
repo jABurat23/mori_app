@@ -1,5 +1,22 @@
 ---
 
+## [0.9.1] - 2026-12-14
+
+### Fixed
+
+- A failed add from Browse now leaves the confirmation sheet open and usable
+  for a retry (with the generic error message and a log line) instead of
+  closing the sheet before the import outcome is known
+- The add sheet's Cancel/Add buttons wrap onto a second line at large text
+  sizes instead of overflowing the sheet
+
+### Changed
+
+- Browse test coverage: add-sheet focus and Tab trapping, the full add flow
+  (double-tap, success navigation, already-in-library, failure retry), every
+  Browse state in both themes at 1100px and 150% text, demo-folder PNG and
+  idempotency checks, and a real-database end-to-end add/refresh flow
+
 ## [0.9.0] - 2026-12-14
 
 ### Added

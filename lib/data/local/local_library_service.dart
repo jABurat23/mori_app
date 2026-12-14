@@ -33,7 +33,9 @@ import '../sources/local/local_source.dart';
 /// Refreshing never deletes chapters: a chapter that disappears from disk
 /// keeps its row, its id and its progress; only its link can go
 /// `unavailable`, and only when its whole series folder is gone.
-final class LocalLibraryService {
+// Not final: widget tests subclass it with a recording fake for the Browse
+// add flow, the same way `FakeBrowseController` stands in for the controller.
+class LocalLibraryService {
   LocalLibraryService({
     required this.source,
     required this.library,

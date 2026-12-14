@@ -478,7 +478,9 @@ ships. One header, one source row, one virtualised grid:
   duplicate cannot be confirmed by an absent-minded Enter. Adding is single-flight per
   series. Success closes with `Added “{title}” to {shelf}.` and a View in Library action;
   an existing entry reports “This series is already in your library.” and the grid badging
-  updates from `watchLinkedKeys`.
+  updates from `watchLinkedKeys`. Any other failure shows the generic error SnackBar, logs,
+  and leaves the sheet open and usable for a retry (the import runs before the sheet
+  closes — see `AddSeriesSheet.onConfirm`).
 - States (all copy in `mori_strings.dart`): no folder chosen (“Choose your manga folder” +
   primary Choose folder), folder unavailable (path, Try again + Change folder…), scanning
   (static skeleton cards + “Scanning…”, no endless animation), empty folder (“No series

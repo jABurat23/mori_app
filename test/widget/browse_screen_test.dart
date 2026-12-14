@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mori/core/l10n/mori_strings.dart';
 import 'package:mori/data/sources/local/local_scan_result.dart';
 import 'package:mori/domain/read_models/refresh_result.dart';
 import 'package:mori/features/browse/application/browse_providers.dart';
+import 'package:mori/features/browse/presentation/widgets/add_series_sheet.dart';
 import 'package:mori/features/browse/presentation/widgets/browse_series_card.dart';
 import 'package:mori/shared/widgets/mori_button.dart';
 import 'package:mori/shared/widgets/mori_page.dart';
@@ -279,5 +281,112 @@ void main() {
         reason: 'a full grid must not be squeezed into an empty state',
       );
     });
+
+    testWidgets(
+      'every state renders without overflow in both themes at 1100px and '
+      '150% text',
+      (tester) async {
+        const size = Size(1100, 680);
+        final outcome = BrowseRefreshOutcome(
+          refresh: const RefreshResult(insertedChapters: 1),
+          scan: LocalScanResult(
+            series: <LocalSeriesScan>[browseSeries('Alpha')],
+            problems: const <LocalProblem>[
+              LocalProblem(
+                path: r'C:\Manga\Broken\Chapter 1.cbz',
+                reason: 'corrupt archive',
+              ),
+            ],
+            ignoredFiles: 2,
+          ),
+        );
+
+        for (final brightness in <Brightness>[
+          Brightness.light,
+          Brightness.dark,
+        ]) {
+          final themeName = brightness == Brightness.light ? 'light' : 'dark';
+
+          void expectClean(String state) {
+            expect(
+              tester.takeException(),
+              isNull,
+              reason: '$state state overflows in the $themeName theme',
+            );
+          }
+
+          // No folder chosen.
+          await BrowseHarness(folder: null)
+              .pump(tester, size: size, textScale: 1.5, brightness: brightness);
+          expect(find.text(MoriStrings.browseNoFolderTitle), findsOneWidget);
+          expectClean('no folder');
+
+          // Scanning (first load still running).
+          await BrowseHarness(pending: true)
+              .pump(tester, size: size, textScale: 1.5, brightness: brightness);
+          expect(find.text(MoriStrings.browseScanning), findsOneWidget);
+          expectClean('scanning');
+
+          // Folder unavailable.
+          await BrowseHarness(error: StateError('root is gone'))
+              .pump(tester, size: size, textScale: 1.5, brightness: brightness);
+          expect(
+            find.text(MoriStrings.browseFolderUnavailableTitle),
+            findsOneWidget,
+          );
+          expectClean('unavailable folder');
+
+          // Empty folder.
+          await BrowseHarness().pump(
+            tester,
+            size: size,
+            textScale: 1.5,
+            brightness: brightness,
+          );
+          expect(find.text(MoriStrings.browseEmptyTitle), findsOneWidget);
+          expectClean('empty folder');
+
+          // Loaded grid, then the add sheet over it.
+          await BrowseHarness(
+            series: <LocalSeriesScan>[
+              browseSeries('Alpha'),
+              browseSeries('Beta'),
+            ],
+            service: FakeLocalLibraryService(),
+          ).pump(tester, size: size, textScale: 1.5, brightness: brightness);
+          expect(find.byType(BrowseSeriesCard), findsNWidgets(2));
+          expectClean('loaded');
+
+          await tester.tap(find.byType(BrowseSeriesCard).first);
+          await tester.pumpAndSettle();
+          expect(find.byType(AddSeriesSheet), findsOneWidget);
+          expectClean('add sheet');
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.byType(AddSeriesSheet), findsNothing);
+
+          // Refresh result, then the Details sheet over the grid.
+          await BrowseHarness(
+            series: <LocalSeriesScan>[browseSeries('Alpha')],
+            refreshResult: outcome,
+          ).pump(tester, size: size, textScale: 1.5, brightness: brightness);
+          await tester.tap(
+            find.widgetWithText(MoriButton, MoriStrings.refresh),
+          );
+          await tester.pump();
+          await tester.pumpAndSettle();
+          expectClean('refresh result');
+
+          await tester.tap(find.text(MoriStrings.browseDetailsAction));
+          await tester.pumpAndSettle();
+          expect(find.text(MoriStrings.browseProblemsTitle), findsOneWidget);
+          expectClean('details sheet');
+
+          // Flush the SnackBar timer before the next pump replaces the tree.
+          await tester.pump(const Duration(seconds: 5));
+        }
+      },
+    );
   });
 }

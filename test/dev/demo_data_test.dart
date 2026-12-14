@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive_io.dart' as archive_io;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mori/core/database/app_database.dart';
 import 'package:mori/core/database/connection.dart';
@@ -107,6 +108,22 @@ void main() {
       await File(p.join(root, 'Hollow Lantern', 'Chapter 1.cbz')).exists(),
       isTrue,
     );
+    // An image-folder chapter (the archive fixture above is the .cbz case).
+    expect(
+      await File(p.join(root, 'Salt & Static', 'Chapter 1', '001.png'))
+          .exists(),
+      isTrue,
+    );
+
+    // The .cbz really is a zip whose single page is a 400x600 PNG.
+    final cbzBytes = await File(p.join(root, 'Hollow Lantern', 'Chapter 1.cbz'))
+        .readAsBytes();
+    expect(cbzBytes.sublist(0, 2), <int>[80, 75]); // 'PK'
+    final archive = archive_io.ZipDecoder().decodeBytes(cbzBytes);
+    expect(archive.files, hasLength(1));
+    final archivedPage = archive.files.single.readBytes();
+    expect(archivedPage, isNotNull);
+    expect(archivedPage!.sublist(0, 8), <int>[137, 80, 78, 71, 13, 10, 26, 10]);
 
     // PNG header check: signature plus 400x600 IHDR dimensions.
     final pageFile = File(
@@ -121,6 +138,10 @@ void main() {
         png[offset + 3];
     expect(u32(16), 400);
     expect(u32(20), 600);
+    // IHDR chunk type, 8-bit RGBA.
+    expect(String.fromCharCodes(png.sublist(12, 16)), 'IHDR');
+    expect(png[24], 8);
+    expect(png[25], 6);
 
     // Pixel check: inflate IDAT and confirm filter-0 rows of one solid colour.
     final idat = BytesBuilder();
@@ -137,6 +158,12 @@ void main() {
     expect(raw, hasLength(600 * (1 + 400 * 4)));
     expect(raw[0], 0);
     expect(raw.sublist(1, 5), raw.sublist(raw.length - 4));
+    // Salt & Static (series index 1), chapter 1 is palette entry
+    // (1 * 3 + 1) % 6 == 4: the same RGBA everywhere, first and middle pixel.
+    const expectedPixel = <int>[120, 104, 158, 255];
+    expect(raw.sublist(1, 5), expectedPixel);
+    const middleRow = 300 * (1 + 400 * 4) + 1 + 200 * 4;
+    expect(raw.sublist(middleRow, middleRow + 4), expectedPixel);
     for (var y = 0; y < 600; y++) {
       expect(raw[y * (1 + 400 * 4)], 0);
     }
@@ -145,9 +172,23 @@ void main() {
     final settings = DriftSettingsRepository(db, clock: clock);
     expect(await settings.get(settingsKeyLocalRoot), root);
 
-    // Idempotent: a second seed changes nothing on disk.
+    // Idempotent: a second seed changes nothing on disk — same files, same
+    // bytes, nothing duplicated or overwritten.
+    List<String> fileSnapshot(Directory dir) =>
+        dir
+            .listSync(recursive: true)
+            .whereType<File>()
+            .map((file) => p.relative(file.path, from: dir.path))
+            .toList()
+          ..sort();
+    final filesBefore = fileSnapshot(Directory(root));
     final before = await pageFile.readAsBytes();
     expect(await seedDemoLocalLibrary(db, paths: paths, clock: clock), root);
     expect(await pageFile.readAsBytes(), before);
+    expect(fileSnapshot(Directory(root)), filesBefore);
+
+    // The test binary runs without --dart-define=MORI_DEMO, so the demo gate
+    // is off: bootstrap never calls the seeder outside demo mode.
+    expect(moriDemoEnabled, isFalse);
   });
 }

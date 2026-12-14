@@ -53,6 +53,12 @@ void main() {
   DuplicateHint hint(String title, List<String> sources) =>
       DuplicateHint(mangaId: 'm-$title', title: title, sourceNames: sources);
 
+  /// The label of the [MoriButton] holding primary focus, if any.
+  String? focusedButtonLabel(WidgetTester tester) {
+    final context = tester.binding.focusManager.primaryFocus?.context;
+    return context?.findAncestorWidgetOfExactType<MoriButton>()?.label;
+  }
+
   group('AddSeriesSheet', () {
     testWidgets('names the series, its chapter count and the source', (
       tester,
@@ -192,6 +198,107 @@ void main() {
       expect(calls, 1);
       expect(result, isNull);
       expect(find.text(MoriStrings.browseAddToLibrary), findsNothing);
+    });
+
+    testWidgets('focus starts on the primary button when there is no warning', (
+      tester,
+    ) async {
+      await pumpSheet(tester);
+
+      expect(focusedButtonLabel(tester), MoriStrings.browseAddToLibrary);
+    });
+
+    testWidgets('focus starts on Cancel when a duplicate warning is shown', (
+      tester,
+    ) async {
+      await pumpSheet(
+        tester,
+        duplicates: <DuplicateHint>[
+          hint('Alpha Prime', <String>['MangaDex']),
+        ],
+      );
+
+      expect(focusedButtonLabel(tester), MoriStrings.cancel);
+    });
+
+    testWidgets('Tab and Shift+Tab stay inside the sheet', (tester) async {
+      await pumpSheet(tester);
+      expect(focusedButtonLabel(tester), MoriStrings.browseAddToLibrary);
+
+      // The cycle inside the sheet is Add -> sheet host -> Shelf -> Cancel
+      // -> Add. The host stop (label `null`) is `showMoriSheet`'s own Esc
+      // handler node; the point is that Tab wraps inside the sheet and
+      // never reaches the host screen's opener.
+      final forward = <String?>[
+        null,
+        'Shelf: Plan to read',
+        MoriStrings.cancel,
+        MoriStrings.browseAddToLibrary,
+      ];
+      for (final expected in forward) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        expect(focusedButtonLabel(tester), expected);
+        expect(focusedButtonLabel(tester), isNot('Open sheet'));
+      }
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+
+      expect(focusedButtonLabel(tester), MoriStrings.cancel);
+      expect(
+        Focus.of(tester.element(find.text('Open sheet'))).hasFocus,
+        isFalse,
+        reason: 'Tab and Shift+Tab must never escape to the host screen',
+      );
+    });
+
+    testWidgets('Escape returns focus to the button that opened the sheet', (
+      tester,
+    ) async {
+      final opener = FocusNode(debugLabel: 'sheet-opener');
+      addTearDown(opener.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MoriTheme.light(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => MoriButton(
+                label: 'Open sheet',
+                focusNode: opener,
+                onPressed: () async {
+                  await showMoriSheet<LibraryStatus?>(
+                    context,
+                    (_) => AddSeriesSheet(
+                      series: browseSeries('Alpha', chapters: 4),
+                      duplicates: const <DuplicateHint>[],
+                      coverLoader: SeriesCoverLoader(reader: (_) async => null),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      opener.requestFocus();
+      await tester.pump();
+      expect(opener.hasFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(AddSeriesSheet), findsOneWidget);
+      expect(opener.hasFocus, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.pump();
+
+      expect(find.byType(AddSeriesSheet), findsNothing);
+      expect(opener.hasFocus, isTrue);
     });
   });
 }

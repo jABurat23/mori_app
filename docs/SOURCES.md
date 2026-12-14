@@ -359,7 +359,11 @@ import/refresh lives in `lib/data/local/local_library_service.dart`.
   sourceNames }` from `findPossibleDuplicates()`. Covers in the grid load
   lazily per built card through `SeriesCoverLoader` (100-entry LRU, 300px
   decode width, archive reads off the UI isolate), falling back to a tinted
-  initial when a series has no readable cover.
+  initial when a series has no readable cover. The add sheet runs the import
+  before it closes (`AddSeriesSheet.onConfirm`): success and
+  already-in-library close it, any other failure logs, shows the generic
+  error SnackBar and leaves the sheet open for a retry; the import itself is
+  single-flight per series.
 - **Identity limitation (accepted):** keys are folder/file names, so renaming
   a series folder or chapter file looks exactly like a removal plus an
   addition — the old chapters stay in the library, marked unavailable only
