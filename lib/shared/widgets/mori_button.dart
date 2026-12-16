@@ -108,7 +108,12 @@ class _MoriButtonState extends State<MoriButton> {
       padding: EdgeInsets.symmetric(
         horizontal: small ? MoriSpacing.sm : MoriSpacing.md,
       ),
-      alignment: Alignment.center,
+      // No `alignment: Alignment.center` here: an `Align` child expands to the
+      // largest width its parent offers, which stretched every button placed in
+      // a loose-width slot (the empty states) to the slot's full width. The
+      // container now shrinks to its Row, and the Row centres its content, so
+      // a caller that *does* impose a minimum width (the empty-state slot's
+      // 120px) gets a centred label instead of a left-aligned one.
       decoration: MoriShape.decoration(
         color: palette.background,
         radius: radius,
@@ -116,6 +121,7 @@ class _MoriButtonState extends State<MoriButton> {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
           if (widget.isLoading)
             SizedBox(
@@ -130,14 +136,20 @@ class _MoriButtonState extends State<MoriButton> {
             Icon(widget.icon, size: small ? 16 : 18, color: palette.foreground),
           if (widget.isLoading || widget.icon != null)
             const SizedBox(width: MoriSpacing.xs),
-          Text(
-            widget.label,
-            style:
-                (small ? theme.textTheme.bodySmall : theme.textTheme.bodyMedium)
-                    ?.copyWith(
-                      color: palette.foreground,
-                      fontWeight: FontWeight.w500,
-                    ),
+          Flexible(
+            child: Text(
+              widget.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  (small
+                          ? theme.textTheme.bodySmall
+                          : theme.textTheme.bodyMedium)
+                      ?.copyWith(
+                        color: palette.foreground,
+                        fontWeight: FontWeight.w500,
+                      ),
+            ),
           ),
         ],
       ),

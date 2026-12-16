@@ -99,6 +99,14 @@ class FakeLibraryRepository implements LibraryRepository {
       Stream<List<MangaSource>>.value(links[mangaId] ?? const <MangaSource>[]);
 
   @override
+  Stream<Set<String>> watchLinkedKeys(String sourceId) {
+    return Stream<Set<String>>.value(<String>{
+      for (final link in links.values.expand((list) => list))
+        if (link.sourceId == sourceId) link.sourceMangaKey,
+    });
+  }
+
+  @override
   Future<Chapter?> firstUnreadChapter(String mangaId) async =>
       firstUnread[mangaId];
 

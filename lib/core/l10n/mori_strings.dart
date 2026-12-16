@@ -48,9 +48,6 @@ abstract final class MoriStrings {
   static const String homeEmptyMessage =
       'Once you start reading, the chapter you left will wait for you here.';
 
-  static const String browsePendingTitle = 'Browse is coming soon';
-  static const String browsePendingMessage =
-      'Add manga from your folders and sources here.';
   static const String updatesPendingTitle = 'Updates are coming soon';
   static const String updatesPendingMessage =
       'New chapters will appear here when they are available.';
@@ -132,6 +129,70 @@ abstract final class MoriStrings {
       'Change shelf or add a title to see it here.';
   static const String searchEmptyHint =
       'Try a different title, author or alt title.';
+
+  // ── Browse (Local Files) ─────────────────────────────────────────────────
+  static const String browseSearchHint = 'Search this folder';
+  static const String refresh = 'Refresh';
+  static const String localFiles = 'Local files';
+  static const String mangaDex = 'MangaDex';
+  static const String comingSoon = 'Coming soon';
+  static const String chooseFolder = 'Choose folder';
+  static const String changeFolder = 'Change folder…';
+  static const String browseNoFolderTitle = 'Choose your manga folder';
+  static const String browseNoFolderMessage =
+      'MORI reads series from one folder on this machine. '
+      'Nothing is uploaded or changed.';
+  static const String browseFolderUnavailableTitle =
+      'This folder is unavailable';
+  static const String browseFolderUnavailableMessage =
+      'MORI could not read “{folder}”. It may have moved or been disconnected.';
+  static const String browseScanning = 'Scanning…';
+  static const String browseEmptyTitle = 'No series found';
+  static const String browseEmptyMessage =
+      'Put each series in its own folder of .cbz files or image folders.';
+  static const String browseEmptyMessageIgnored =
+      'Put each series in its own folder of .cbz files or image folders. '
+      '{n} files were ignored.';
+  static const String browseNoMatch = 'No series match “{query}”.';
+  static const String browseInLibrary = 'In library';
+  static const String browseAddToLibrary = 'Add to library';
+  static const String browseViewInLibrary = 'View in Library';
+  static const String browseSeriesSubtitle = '{n} chapters · Local files';
+  static const String browseShelfLabel = 'Shelf: {shelf}';
+  static const String browseDetailsAction = 'Details';
+  static const String browseProblemsTitle = 'Scan problems';
+  static const String browseProblemsIgnored = '{n} files were ignored.';
+  static const String browseDuplicateWarning =
+      'A title called “{title}” is already in your library ({sources}). '
+      'Adding this creates a separate entry.';
+  static const String browseAlreadyInLibrary =
+      'This series is already in your library.';
+  static const String browseAdded = 'Added “{title}” to {shelf}.';
+  static const String browseScanResult =
+      'Scanned {n} series. {m} new chapters.';
+  static const String browseFolderChip =
+      '{folder} · {n} series · scanned {time}';
+  static const String browseInvalidFolder =
+      'That folder cannot be read. Choose another.';
+  static const String browseRefreshFailed = 'Could not refresh. Try again.';
+  static const String browseAddFailed = 'Could not add this series. Try again.';
+  static const String browseTimeJustNow = 'just now';
+  static const String browseTimeMinutes = '{n} min ago';
+  static const String browseTimeHours = '{n} h ago';
+  static const String browseTimeDays = '{n} d ago';
+
+  /// Human-readable age of a scan, for the folder chip.
+  static String browseTimeAgo(DateTime scannedAt, DateTime now) {
+    final elapsed = now.difference(scannedAt);
+    if (elapsed.inMinutes < 1) return browseTimeJustNow;
+    if (elapsed.inHours < 1) {
+      return browseTimeMinutes.replaceAll('{n}', '${elapsed.inMinutes}');
+    }
+    if (elapsed.inDays < 1) {
+      return browseTimeHours.replaceAll('{n}', '${elapsed.inHours}');
+    }
+    return browseTimeDays.replaceAll('{n}', '${elapsed.inDays}');
+  }
 
   static String libraryStatusLabel(LibraryStatus status) => switch (status) {
     LibraryStatus.reading => 'Reading',

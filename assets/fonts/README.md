@@ -11,8 +11,8 @@ each file came from so the binaries can be re-verified against upstream.
 - **Retrieved:** 2026-12-13
 - **License:** SIL Open Font License 1.1 — see [`OFL.txt`](OFL.txt) in this
   directory. The bundled `OFL.txt` is byte-identical to upstream
-  `raw.githubusercontent.com/vercel/geist-font/main/OFL.txt` apart from
-  line endings (CRLF locally, LF upstream).
+  `raw.githubusercontent.com/vercel/geist-font/main/OFL.txt`; `.gitattributes`
+  pins it to LF so the SHA-256 below is identical on every checkout.
 
 SHA-256 of each bundled file (recomputed 2026-12-14):
 
@@ -24,7 +24,7 @@ SHA-256 of each bundled file (recomputed 2026-12-14):
 | `Geist-Bold.ttf` | `f911b9088a14bbc90214a8c0c69fed11320f6976fb9445a90029b2196879b2f8` |
 | `GeistMono-Regular.ttf` | `73abdbd4a4ec5fbe687fe01a6dd4e6113d8586cf70fa8b1649c954241db5a880` |
 | `GeistMono-Medium.ttf` | `dabddae108229b0e8e7602d27039bd86dd44ac051f920d76d71143399562e3b0` |
-| `OFL.txt` | `c48cdf84ec4da49dea8d3ec98919fe05391f8d224982660f578cf8ba55e6a17e` |
+| `OFL.txt` | `021caa749f89fecd7c2e40a50499de29e84d2bc19251659b47d499c2fbfffc17` |
 
 Declared in `pubspec.yaml` as the `Geist` (400/500/600/700) and `Geist Mono`
 (400/500) families. Windows fallback stack: Segoe UI / Cascadia Mono.

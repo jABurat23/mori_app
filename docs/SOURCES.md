@@ -1,6 +1,6 @@
 # MORI — Source System
 
-> **Status:** v0.7.0 · normative · December 2026 (§2 is the implemented contract;
+> **Status:** v0.9.0 · normative · December 2026 (§2 is the implemented contract;
 > §3 governs future network sources)
 > Read alongside `docs/ARCHITECTURE.md` (when written) and `docs/DATABASE.md`.
 
@@ -250,6 +250,120 @@ import/refresh lives in `lib/data/local/local_library_service.dart`.
   from disk keeps its row, its id and its progress. `refreshInBackground()`
   (called unawaited at startup) is a no-op without a configured root and logs
   rather than throws on failure.
+- **Implemented signatures (v0.9.0):** the Browse screen consumes the local
+  source and import service directly; these are the exact entry points it uses.
+
+  ```dart
+  // lib/data/sources/local/local_source.dart
+  class LocalSource implements SourceAdapter {
+    Future<LocalScanResult> scan();
+    Future<List<SeriesSummary>> listSeries();
+    Future<SeriesDetails> details(String mangaKey);
+    Future<List<RemoteChapter>> chapters(String mangaKey);
+    Future<List<ReaderPage>> pages(String mangaKey, String chapterKey);
+    Future<LocalCover?> readCover(String mangaKey);
+  }
+
+  final class LocalCover {
+    const LocalCover({required this.bytes, required this.extension});
+    final Uint8List bytes;
+    final String extension; // lowercase, without a dot
+  }
+
+  // lib/data/sources/local/local_scan_result.dart
+  final class LocalProblem {
+    const LocalProblem({required this.path, required this.reason});
+    final String path;
+    final String reason;
+  }
+
+  final class LocalChapterScan {
+    const LocalChapterScan({
+      required this.key,
+      required this.absolutePath,
+      required this.isArchive,
+      required this.name,
+      required this.pageCount,
+      required this.publishedAt,
+      required this.remote,
+    });
+    final String key;
+    final String absolutePath;
+    final bool isArchive;
+    final String name;
+    final int pageCount;
+    final DateTime? publishedAt;
+    final RemoteChapter remote;
+  }
+
+  final class LocalSeriesScan {
+    const LocalSeriesScan({
+      required this.key,
+      required this.folderPath,
+      required this.details,
+      required this.chapters,
+    });
+    final String key;
+    final String folderPath;
+    final SeriesDetails details;
+    final List<LocalChapterScan> chapters;
+  }
+
+  final class LocalScanResult {
+    const LocalScanResult({
+      required this.series,
+      required this.problems,
+      required this.ignoredFiles,
+    });
+    final List<LocalSeriesScan> series;
+    final List<LocalProblem> problems;
+    final int ignoredFiles;
+  }
+
+  // lib/domain/repositories/settings_repository.dart
+  const String settingsKeyLocalRoot = 'local.rootPath';
+
+  abstract interface class SettingsRepository {
+    Future<String?> get(String key);
+    Future<void> set(String key, String value);
+    Future<void> remove(String key);
+    Stream<String?> watch(String key);
+  }
+
+  // lib/data/local/local_library_service.dart
+  class LocalLibraryService {
+    Future<AddSeriesResult> addSeries(
+      String seriesKey, {
+      LibraryStatus status = LibraryStatus.planToRead,
+    });
+    Future<LocalScanResult> scanForBrowse();
+    Future<List<DuplicateHint>> findPossibleDuplicates(String seriesKey);
+    Future<RefreshResult> refresh();
+    Future<void> refreshInBackground();
+  }
+  ```
+
+  `scanForBrowse()` is read-only and returns the same `LocalScanResult` as
+  `LocalSource.scan()`. `findPossibleDuplicates()` is also read-only: it
+  reports library titles with the same normalised title plus the display
+  names of the sources each is linked to, and never links, merges or writes
+  anything. `refresh()` remains the only Browse-adjacent operation that syncs
+  linked series, and it is single-flight.
+- **Browse UI notes (v0.9.0):** the grid reads `scanForBrowse()`, not
+  `listSeries()`, because it needs chapter counts and the scan’s problem list.
+  Linked-series badging comes from
+  `LibraryRepository.watchLinkedKeys(sourceId) -> Stream<Set<String>>` (the
+  already-linked `sourceMangaKey`s for a source, reactive; empty before any
+  add, updated on unlink, other sources ignored). Duplicate advice is the
+  Freezed `DuplicateHint { String mangaId, String title, List<String>
+  sourceNames }` from `findPossibleDuplicates()`. Covers in the grid load
+  lazily per built card through `SeriesCoverLoader` (100-entry LRU, 300px
+  decode width, archive reads off the UI isolate), falling back to a tinted
+  initial when a series has no readable cover. The add sheet runs the import
+  before it closes (`AddSeriesSheet.onConfirm`): success and
+  already-in-library close it, any other failure logs, shows the generic
+  error SnackBar and leaves the sheet open for a retry; the import itself is
+  single-flight per series.
 - **Identity limitation (accepted):** keys are folder/file names, so renaming
   a series folder or chapter file looks exactly like a removal plus an
   addition — the old chapters stay in the library, marked unavailable only

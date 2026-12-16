@@ -118,6 +118,7 @@ final localLibraryServiceProvider = Provider<LocalLibraryService>((ref) {
     library: ref.watch(libraryRepositoryProvider),
     chapters: ref.watch(chapterRepositoryProvider),
     settings: ref.watch(settingsRepositoryProvider),
+    sources: ref.watch(sourceRepositoryProvider),
     paths: ref.watch(dataPathsProvider),
     clock: ref.watch(clockProvider),
     ids: ref.watch(idGeneratorProvider),

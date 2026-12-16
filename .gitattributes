@@ -12,6 +12,10 @@
 # every contributor hash it identically.
 pubspec.lock text eol=lf
 
+# The OFL licence text is hashed in `assets/fonts/README.md`; pin its line endings
+# so the recorded SHA-256 is the same on every platform and every checkout.
+assets/fonts/OFL.txt text eol=lf
+
 # Windows batch scripts must keep CRLF.
 *.bat text eol=crlf
 

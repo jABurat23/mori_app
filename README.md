@@ -38,10 +38,13 @@ What works today:
 - **Local Files source**: one configured folder of `.cbz`/`.zip` chapters and image
   folders, scanned (natural page order, `ComicInfo.xml` metadata, covers) and imported
   into the library with a startup refresh that never deletes chapters.
+- **Browse screen**: pick that folder once, browse its series as a cover grid, and add
+  series to a shelf through a confirmation sheet (with a duplicate warning); linked
+  series are badged and link back to their Library entry.
 - **Demo library**: a debug-only ten-title library so the UI can be explored without real
   data (see below).
 
-Not built yet: the reader UI, source browsing UI, updates and settings screens.
+Not built yet: the reader UI, the MangaDex source, updates and settings screens.
 
 ## Build and run
 
@@ -87,7 +90,7 @@ lib/app/       bootstrap, router, shell, theme
 lib/core/      database connection and tables, logging, platform utilities
 lib/data/      Drift repositories, mappers, chapter writer
 lib/domain/    entities, read models, repository contracts
-lib/features/  feature-first screens and providers (home, library)
+lib/features/  feature-first screens and providers (home, library, browse)
 ```
 
 ## Documentation

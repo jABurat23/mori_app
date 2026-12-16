@@ -449,6 +449,45 @@ uses the token.
   library (ignoring tab and sort) under `N results for “x”`; clearing returns to the tab.
   Neither the tab nor the sort is persisted in 0.6.0.
 
+### Browse screen (layout A, Local Files)
+
+Browse is the add-to-library surface for a source. The Local Files source is live; the
+MangaDex segment is present but disabled with a “Coming soon” tooltip until that source
+ships. One header, one source row, one virtualised grid:
+
+- Header: `Browse` (h1) left; a 220-wide search field (“Search this folder”, `Ctrl+F`
+  focuses, `Esc` clears) and a secondary **Refresh** button trailing. Refresh is
+  single-flight: it disables with a spinner while running and keeps the current grid
+  visible; on completion a SnackBar reports `Scanned {n} series. {m} new chapters.`, with
+  a **Details** action (when the scan recorded problems or ignored files) opening a sheet
+  listing each problem’s path and reason plus the ignored-files count.
+- Source row: a segmented control (`Local files | MangaDex`); to its right the muted
+  folder chip `{folder} · {n} series · scanned {time ago}` (truncated with a full-path
+  tooltip) and a ghost **Change folder…** button. Choosing a folder validates it is a
+  readable directory, persists it as `local.rootPath`, then rescans; cancelling changes
+  nothing.
+- Grid: same density as the Library grid (`SliverGrid.extent`, 140px max cards, 18px
+  gaps, continuous-corner covers). A card is one focus stop: hover or keyboard focus
+  reveals a bottom overlay action — **Add to library** for a new series, **View in
+  Library** (secondary tone) for a linked one, which also carries an “In library” pill at
+  the cover’s top-left. Enter/Space or a tap activates the card exactly like the overlay
+  button; the overlay itself is pointer-only and adds no second Tab stop.
+- Add sheet (`showMoriSheet`): small cover, title, `{n} chapters · Local files`, a
+  **Shelf** menu button (default Plan to read), and Cancel / Add to library (primary).
+  Initial focus is Add, except when a duplicate warning is shown, when it is Cancel so a
+  duplicate cannot be confirmed by an absent-minded Enter. Adding is single-flight per
+  series. Success closes with `Added “{title}” to {shelf}.` and a View in Library action;
+  an existing entry reports “This series is already in your library.” and the grid badging
+  updates from `watchLinkedKeys`. Any other failure shows the generic error SnackBar, logs,
+  and leaves the sheet open and usable for a retry (the import runs before the sheet
+  closes — see `AddSeriesSheet.onConfirm`).
+- States (all copy in `mori_strings.dart`): no folder chosen (“Choose your manga folder” +
+  primary Choose folder), folder unavailable (path, Try again + Change folder…), scanning
+  (static skeleton cards + “Scanning…”, no endless animation), empty folder (“No series
+  found” with layout hint and ignored-files count), no search match, and loaded.
+  Empty-state actions size to their label (20px side padding, 120px minimum) and centre;
+  a button never stretches to the empty-state panel.
+
 ---
 
 ## 9. Keyboard

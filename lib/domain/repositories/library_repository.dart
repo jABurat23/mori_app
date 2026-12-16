@@ -60,6 +60,14 @@ abstract interface class LibraryRepository {
   /// adapter display name through [SourceRepository].
   Stream<List<MangaSource>> watchLinks(String mangaId);
 
+  /// The `sourceMangaKey`s already linked for [sourceId], re-emitted on every
+  /// change to that source's links.
+  ///
+  /// Browse uses it to badge a series as "In library" without loading every
+  /// library title. A key is present only while its link exists; unlinking (or
+  /// removing the title) removes it from the next emission.
+  Stream<Set<String>> watchLinkedKeys(String sourceId);
+
   /// The first unread chapter of a title's primary link, or `null` when the
   /// title has no chapters or none is unread.
   ///
